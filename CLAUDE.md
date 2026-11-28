@@ -4,3 +4,4 @@
 - Bump VERSION in js/app.js on every change (v1.0.0 = car).
 - External services (free, no key): OSRM demo router, Photon search, OpenStreetMap tiles. Keep attribution in the footer.
 - Sun side: rel = (sun azimuth − car heading) mod 360; 0–180 = right. Heading is averaged over ±250 m.
+- Place search: Ola Maps autocomplete when `OLA_MAPS_KEY` in js/config.js is set (India-wide apartments/landmarks), else Photon. Pin button opens a map picker (works without any key).

@@ -48,7 +48,8 @@
       <div class="field place">
         <label for="fromInput">From</label>
         <div class="input-row">
-          <input id="fromInput" type="text" placeholder="City, town or address" enterkeyhint="next">
+          <input id="fromInput" type="text" placeholder="Home, apartment, landmark or city" enterkeyhint="next">
+          <button type="button" class="icon-btn pin-btn" data-for="from" aria-label="Pick start on the map" title="Pick on the map"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></button>
           <button type="button" class="icon-btn" id="locBtn" aria-label="Use my location" title="Use my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7" fill="none"/></svg></button>
         </div>
         <ul class="suggest" id="fromList" role="listbox" hidden></ul>
@@ -56,7 +57,10 @@
       <button type="button" class="swap" id="swapBtn" aria-label="Swap start and end"><svg viewBox="0 0 24 24"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/></svg></button>
       <div class="field place">
         <label for="toInput">To</label>
-        <input id="toInput" type="text" placeholder="Where are you going?" enterkeyhint="go">
+        <div class="input-row">
+          <input id="toInput" type="text" placeholder="Where are you going?" enterkeyhint="go">
+          <button type="button" class="icon-btn pin-btn" data-for="to" aria-label="Pick destination on the map" title="Pick on the map"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></button>
+        </div>
         <ul class="suggest" id="toList" role="listbox" hidden></ul>
       </div>
       <div class="grid2">
@@ -123,6 +127,11 @@
 
     <footer class="foot">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Routing: <a href="https://project-osrm.org/">OSRM</a> · Search: <a href="https://photon.komoot.io/">Photon</a> · <span id="ver"></span></footer>
   </section>
+</div>
+<div class="picker" id="picker" hidden role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+  <div class="picker-bar"><b id="pickTitle">Move the map to put the pin on your spot</b><button type="button" class="picker-x" id="pickClose" aria-label="Close">✕</button></div>
+  <div class="picker-map" id="pickMap"><div class="pin-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z" fill="#ff7a1a" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="2.6" fill="#fff"/></svg></div></div>
+  <div class="picker-foot"><div class="small" id="pickInfo">Drag the map, or tap a spot. Zoom in for accuracy.</div><button type="button" class="go" id="pickUse">Use this spot</button></div>
 </div>
 <script type="module" src="js/app.js"></script>
 </body>

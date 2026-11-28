@@ -2,9 +2,10 @@ import { Globe } from './globe.js';
 import { subsolarPoint, compass, sunPosition } from './sun.js';
 import { SkyDome } from './skydome.js';
 import { explain } from './explain.js';
+import { OLA_MAPS_KEY } from './config.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.1.0 (car + sky)';
+const VERSION = 'v1.2.0 (car + sky + pin)';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
@@ -56,6 +57,32 @@ $('swapBtn').addEventListener('click', () => { const f = state.from, t = state.t
 const KIND = { city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'Area', neighbourhood: 'Area', locality: 'Locality', county: 'District', state: 'State', district: 'District', street: 'Street', house: 'Address' };
 const RANK = { city: 0, town: 1, county: 2, district: 2, suburb: 3, village: 4, locality: 5, neighbourhood: 5, hamlet: 6 };
 async function geocode(q, bias) {
+  if (OLA_MAPS_KEY) { try { const r = await olaSearch(q, bias); if (r.length) return r; } catch (e) { console.warn('Ola search failed, using OpenStreetMap', e); } }
+  return photonSearch(q, bias);
+}
+// Ola Maps autocomplete: good coverage of Indian apartments, shops and landmarks
+async function olaSearch(q, bias) {
+  let url = `https://api.olamaps.io/places/v1/autocomplete?input=${encodeURIComponent(q)}&api_key=${OLA_MAPS_KEY}`;
+  if (bias) url += `&location=${bias.lat.toFixed(5)},${bias.lon.toFixed(5)}`;
+  const r = await fetchT(url, 8000, { 'X-Request-Id': crypto.randomUUID?.() || String(Date.now()) });
+  if (!r.ok) throw new Error('ola ' + r.status);
+  const j = await r.json();
+  return (j.predictions || []).slice(0, 8).map(p => {
+    const sf = p.structured_formatting || {};
+    const name = sf.main_text || (p.description || q).split(',')[0];
+    const secondary = sf.secondary_text || (p.description || '').split(',').slice(1).join(',').trim();
+    const area = secondary.split(',').map(x => x.trim()).filter(Boolean);
+    const loc = p.geometry?.location;
+    return { name, sub: secondary, area, lat: loc?.lat, lon: loc?.lng, placeId: p.place_id, cc: 'in', src: 'ola' };
+  });
+}
+async function olaDetails(it) {
+  const r = await fetchT(`https://api.olamaps.io/places/v1/details?place_id=${encodeURIComponent(it.placeId)}&api_key=${OLA_MAPS_KEY}`, 8000, { 'X-Request-Id': String(Date.now()) });
+  const j = await r.json(); const loc = j.result?.geometry?.location;
+  if (!loc) throw new Error('no location');
+  return { ...it, lat: loc.lat, lon: loc.lng };
+}
+async function photonSearch(q, bias) {
   // a gentle location bias only, so small villages near you don't outrank the well-known town
   let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en`;
   if (bias) url += `&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}&location_bias_scale=0.1&zoom=7`;
@@ -76,7 +103,8 @@ function setupSearch(key) {
   let timer, items = [], active = -1, seq = 0;
   const close = () => { list.hidden = true; active = -1; };
   const render = () => {
-    list.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}" class="${i === active ? 'active' : ''}"><b>${esc(it.name)}</b><small>${esc(it.sub)}</small></button></li>`).join('');
+    list.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}" class="${i === active ? 'active' : ''}"><b>${esc(it.name)}</b><small>${esc(it.sub)}</small></button></li>`).join('')
+      + `<li class="src-note">Not listed? Tap the pin button to choose it on the map.</li>`;
     list.hidden = !items.length;
   };
   input.addEventListener('input', () => {
@@ -97,7 +125,11 @@ function setupSearch(key) {
     else if (e.key === 'Escape') close();
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
-  function pick(i) { const it = items[i]; if (!it) return; setPlace(key, { ...it, name: placeLabel(it) }); close(); if (key === 'from') $('toInput').focus(); }
+  async function pick(i) {
+    let it = items[i]; if (!it) return; close();
+    if (it.lat == null && it.placeId) { try { it = await olaDetails(it); } catch { return showStatus('Could not get that place\'s location. Try another result or pick it on the map.', true); } }
+    setPlace(key, { ...it, name: placeLabel(it) }); if (key === 'from') $('toInput').focus();
+  }
 }
 setupSearch('from'); setupSearch('to');
 
@@ -110,7 +142,7 @@ $('locBtn').addEventListener('click', () => {
 
 function showStatus(msg, err) { const s = $('status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ''); s.hidden = false; }
 function hideStatus() { $('status').hidden = true; }
-async function fetchT(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { return await fetch(url, { signal: c.signal }); } finally { clearTimeout(t); } }
+async function fetchT(url, ms, headers) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { return await fetch(url, { signal: c.signal, headers }); } finally { clearTimeout(t); } }
 
 // ---------- routing (OSRM) ----------
 async function getRoute(a, b) {
@@ -138,10 +170,12 @@ async function resolve(key) {
   const res = await geocode(q);
   if (!res.length) throw new Error(`Couldn't find “${q}”. Try a nearby town name.`);
   // typed but not picked: among exact-name matches prefer a city or town over a same-named village
+  if (res[0].src === 'ola') { const it0 = res[0].lat == null ? await olaDetails(res[0]) : res[0]; setPlace(key, { ...it0, name: placeLabel(it0) }); return state[key]; }
   const exact = res.filter(r => r.name.toLowerCase() === q.toLowerCase());
   const pool = exact.length ? exact : res;
   const it = [...pool].sort((a, b) => (RANK[a.type] ?? 9) - (RANK[b.type] ?? 9))[0];
-  setPlace(key, { ...it, name: placeLabel(it) });
+  const full = it.lat == null && it.placeId ? await olaDetails(it) : it;
+  setPlace(key, { ...full, name: placeLabel(full) });
   return state[key];
 }
 
@@ -412,3 +446,38 @@ $('atForm').addEventListener('submit', e => {
 });
 $('fitBtn').addEventListener('click', () => { if (state.view === 'globe') globe.fitRoute(); else if (map) map.fitBounds(L.latLngBounds(state.track.coords.map(p => [p[1], p[0]])), { padding: [30, 30] }); });
 $('carBtn').addEventListener('click', () => { const s = state.res.samples[state.idx]; if (state.view === 'globe') globe.focusCar(); else if (map) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 12)); });
+
+// ---------- pick a spot on the map ----------
+let pickMap = null, pickKey = 'from';
+document.querySelectorAll('.pin-btn').forEach(b => b.addEventListener('click', () => openPicker(b.dataset.for)));
+function openPicker(key) {
+  pickKey = key; $('picker').hidden = false;
+  $('pickTitle').textContent = key === 'from' ? 'Put the pin on where you start' : 'Put the pin on where you are going';
+  const other = state[key === 'from' ? 'to' : 'from'];
+  const here = state[key] || other;
+  if (!pickMap) {
+    pickMap = L.map('pickMap', { zoomControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(pickMap);
+    pickMap.on('click', e => pickMap.panTo(e.latlng));
+  }
+  setTimeout(() => {
+    pickMap.invalidateSize();
+    if (here) pickMap.setView([here.lat, here.lon], state[key] ? 16 : 12);
+    else {
+      pickMap.setView([22.5726, 88.3639], 11);
+      navigator.geolocation?.getCurrentPosition(p => pickMap.setView([p.coords.latitude, p.coords.longitude], 16), () => {}, { timeout: 8000 });
+    }
+  }, 30);
+}
+$('pickClose').addEventListener('click', () => { $('picker').hidden = true; });
+$('pickUse').addEventListener('click', async () => {
+  const c = pickMap.getCenter(); const btn = $('pickUse'); btn.disabled = true;
+  let name = `Pinned spot (${c.lat.toFixed(4)}, ${c.lng.toFixed(4)})`, cc = '';
+  try { // friendly name for the spot, if a free lookup answers quickly
+    const r = await fetchT(`https://photon.komoot.io/reverse?lat=${c.lat}&lon=${c.lng}&lang=en`, 5000);
+    const p = (await r.json()).features?.[0]?.properties;
+    if (p) { cc = (p.countrycode || '').toLowerCase(); const near = p.name || p.street || p.district || p.city; if (near) name = `Pin near ${near}${p.city && p.city !== near ? ', ' + p.city : ''}`; }
+  } catch { /* keep the coordinates as the name */ }
+  setPlace(pickKey, { name, lat: c.lat, lon: c.lng, cc });
+  btn.disabled = false; $('picker').hidden = true;
+});
