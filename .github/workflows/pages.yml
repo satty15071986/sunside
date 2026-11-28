@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Collect site files
-        run: mkdir _site && cp -r index.html style.css icon.svg manifest.webmanifest js vendor data _site/
+        run: mkdir _site && cp -r index.html style.css icon.svg manifest.webmanifest version.json js vendor data _site/
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
       - id: deployment

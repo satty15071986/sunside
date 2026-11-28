@@ -1,1 +1,6 @@
 node_modules/
+android/sunside-release.jks
+android/app/build/
+android/.gradle/
+android/build/
+www/../node_modules/

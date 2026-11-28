@@ -5,7 +5,7 @@ import { explain } from './explain.js';
 import { OLA_MAPS_KEY } from './config.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.2.0 (car + sky + pin)';
+const VERSION = 'v1.2.1 (car + sky + pin)';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
@@ -481,3 +481,17 @@ $('pickUse').addEventListener('click', async () => {
   setPlace(pickKey, { name, lat: c.lat, lon: c.lng, cc });
   btn.disabled = false; $('picker').hidden = true;
 });
+
+// ---------- Android app: offer an update when a newer app file exists ----------
+(async () => {
+  const m = navigator.userAgent.match(/SunSideApp\/([\d.]+)/); if (!m) return;
+  document.documentElement.classList.add('in-app');
+  try {
+    const v = await (await fetch('version.json', { cache: 'no-store' })).json();
+    const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+    if (older(m[1], v.app)) {
+      const bar = document.createElement('a'); bar.className = 'update-bar'; bar.href = v.apk;
+      bar.textContent = 'New version of the SunSide app – Update now'; document.body.prepend(bar);
+    }
+  } catch { /* offline or no version file */ }
+})();

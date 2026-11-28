@@ -10,6 +10,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "d3-array": "^3.2.5",
     "d3-geo": "^3.1.2",
     "leaflet": "^1.9.4",
@@ -19,5 +21,8 @@
     "tz-lookup": "^6.1.25",
     "world-atlas": "^2.0.2"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
 }
