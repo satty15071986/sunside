@@ -23,15 +23,20 @@
 <div class="app">
   <section class="stage" id="stage" aria-label="Globe">
     <div id="globe" class="view"></div>
+    <div id="sky" class="view" hidden></div>
     <div id="map" class="view" hidden></div>
+    <div class="caption" id="caption" hidden aria-live="polite"></div>
     <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ffb238"/><path d="M16 9a7 7 0 0 0 0 14z" fill="#2f8fd8"/><g stroke="#ffb238" stroke-width="2.2" stroke-linecap="round"><path d="M16 2v3M16 27v3M2 16h3M27 16h3M6 6l2 2M24 24l2 2M26 6l-2 2M8 24l-2 2"/></g></svg><span>SunSide</span></div>
     <div class="stage-tools" id="stageTools" hidden>
       <div class="seg" role="tablist">
         <button type="button" role="tab" aria-selected="true" data-view="globe">Globe</button>
+        <button type="button" role="tab" aria-selected="false" data-view="sky">Sky</button>
         <button type="button" role="tab" aria-selected="false" data-view="map">Map</button>
       </div>
-      <button type="button" class="chip-btn" id="fitBtn">Whole route</button>
-      <button type="button" class="chip-btn" id="carBtn">Go to car</button>
+      <button type="button" class="chip-btn gm" id="fitBtn">Whole route</button>
+      <button type="button" class="chip-btn gm" id="carBtn">Go to car</button>
+      <button type="button" class="chip-btn sk" id="behindBtn" aria-pressed="true" hidden>Behind car</button>
+      <button type="button" class="chip-btn sk" id="northBtn" hidden>North up</button>
     </div>
     <div class="pick-note" id="pickNote" hidden></div>
   </section>
@@ -79,8 +84,10 @@
       <article class="card scrub">
         <div class="scrub-head">
           <div><div class="now-time" id="nowTime">–</div><div class="now-sub" id="nowSub"></div></div>
-          <button type="button" class="play" id="playBtn" aria-label="Play the trip"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+          <button type="button" class="sim" id="playBtn"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg><span id="playLabel">Simulate</span></button>
         </div>
+        <form class="at-time" id="atForm"><label for="atInput">Show me at</label><input id="atInput" type="time"><button type="submit">Go</button></form>
+        <div class="at-msg small" id="atMsg" hidden></div>
         <div class="track-wrap">
           <div class="strip" id="strip"></div>
           <input type="range" id="slider" min="0" max="100" value="0" step="1" aria-label="Time along the trip">

@@ -21,4 +21,8 @@ console.log(r.tally, r.L.toFixed(1), r.R.toFixed(1), verdict(r), r.phases.map(p=
 
 if (maxEl > 0.8 || maxAz > 3) { console.error('Sun position drifted from reference'); process.exit(1); }
 if (r.tally.left < 200) { console.error('Sample trip classification changed'); process.exit(1); }
-console.log('tests passed');
+import('../js/explain.js').then(({ explain }) => {
+  const e = explain({ az: 120, el: 12, heading: 215, rel: 265, cls: 'left', lat: 22.5 }, { maxEl: 46, decl: -21, month: 10 });
+  if (!/LEFT/.test(e.title) || !/early/.test(e.lines.join(' '))) { console.error('explain() wording broke', e); process.exit(1); }
+  console.log('tests passed');
+});

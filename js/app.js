@@ -1,8 +1,10 @@
 import { Globe } from './globe.js';
-import { subsolarPoint, compass } from './sun.js';
+import { subsolarPoint, compass, sunPosition } from './sun.js';
+import { SkyDome } from './skydome.js';
+import { explain } from './explain.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.0.1 (car)';
+const VERSION = 'v1.1.0 (car + sky)';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
@@ -238,7 +240,10 @@ function render(newRoute) {
   const shady = { left: 'Right', right: 'Left', ahead: 'Both', behind: 'Both', overhead: 'Both', night: '—' };
   $('phaseRows').innerHTML = res.phases.map(p => `<tr><td>${fmtTime(p.start)}–${fmtTime(p.end)}</td><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${CLASSES[p.cls].color}"></i>${CLASSES[p.cls].short}</td><td>${shady[p.cls]}</td><td class="num">${fmtDur((p.end - p.start) / 60000)}</td></tr>`).join('');
   $('tzNote').textContent = `Times are shown in ${state.tz} (the start point's time zone). Driver sits on the ${state.driverRight ? 'right' : 'left'} here.`;
+  dayCache = null; state.lastCls = null; $('atMsg').hidden = true;
+  $('atInput').value = new Intl.DateTimeFormat('en-GB', { timeZone: state.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(first.ms);
   setIndex(0);
+  if (state.view === 'sky') setView('sky');
   if (matchMedia('(max-width:900px)').matches) $('verdict').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -258,18 +263,57 @@ function setIndex(i) {
     behind: 'Sun through the rear glass; both sides fairly shaded.', overhead: 'Sun nearly overhead; the roof takes it.', night: 'Dark. No sun to worry about.' }[s.cls];
   $('readout').innerHTML = `<div class="side" style="color:${c.color}">${c.label}</div><div>${what}</div>
     <dl><dt>Sun height</dt><dd>${height}</dd><dt>Sun direction</dt><dd>${compass(s.az)} (${Math.round(s.az)}°)</dd><dt>Car heading</dt><dd>${compass(s.heading)} (${Math.round(s.heading)}°)</dd></dl>`;
+  const day = dayInfo(s);
+  if (sky) { if (day.changed) sky.setArc(day.points, day.marks); sky.update(s); }
+  const ex = explain(s, day);
+  const cap = $('caption');
+  cap.innerHTML = `<b><span class="t">${fmtTime(s.ms)}</span>${esc(ex.title)}</b><span>${esc(ex.short)}</span>${state.whyOpen ? `<span class="why">${ex.lines.map(esc).join(' ')}</span>` : ''}<button type="button" class="why-btn" id="whyBtn">${state.whyOpen ? 'Less' : 'Why?'}</button>`;
+  cap.hidden = false;
+  if (state.lastCls && state.lastCls !== s.cls && playing) { cap.classList.remove('flash'); void cap.offsetWidth; cap.classList.add('flash'); }
+  state.lastCls = s.cls;
+}
+
+// today's sun path at the car's position (recomputed when the day changes or the car moves ~15 km)
+let dayCache = null;
+state.whyOpen = !matchMedia('(max-width:900px)').matches;
+$('caption').addEventListener('click', e => { if (e.target.id === 'whyBtn') { state.whyOpen = !state.whyOpen; if (state.res) setIndex(state.idx); } });
+function dayInfo(s) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: state.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(s.ms).split('-').map(Number);
+  const key = parts.join('-');
+  const moved = dayCache ? Math.hypot(s.lat - dayCache.lat, (s.lon - dayCache.lon) * Math.cos(s.lat * Math.PI / 180)) * 111 : 1e9;
+  if (dayCache && dayCache.key === key && moved < 15) { dayCache.changed = false; return dayCache; }
+  const start = zonedToUtc(parts[0], parts[1], parts[2], 0, 0, state.tz);
+  const points = []; let maxEl = -90, noon = null, rise = null, set = null, prev = null;
+  for (let m = 0; m <= 1440; m += 6) {
+    const t = start + m * 60000, p = sunPosition(t, s.lat, s.lon), pt = { ...p, t };
+    points.push(pt);
+    if (p.el > maxEl) { maxEl = p.el; noon = pt; }
+    if (prev && prev.el <= 0 && p.el > 0) rise = pt;
+    if (prev && prev.el > 0 && p.el <= 0) set = prev;
+    prev = pt;
+  }
+  const marks = [];
+  if (rise) marks.push({ az: rise.az, el: 0, text: `Sunrise ${fmtTime(rise.t)}` });
+  if (set) marks.push({ az: set.az, el: 0, text: `Sunset ${fmtTime(set.t)}` });
+  if (noon && maxEl > 0) marks.push({ az: noon.az, el: maxEl, text: `Midday ${Math.round(maxEl)}° up` });
+  const decl = subsolarPoint(noon ? noon.t : start).lat;
+  dayCache = { key, lat: s.lat, lon: s.lon, points, marks, maxEl, decl, month: parts[1] - 1, changed: true };
+  return dayCache;
 }
 $('slider').addEventListener('input', e => { stopPlay(); setIndex(+e.target.value); });
 
 let playing = null;
-function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; $('playIcon').setAttribute('d', 'M8 5v14l11-7z'); } }
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; $('playIcon').setAttribute('d', 'M8 5v14l11-7z'); $('playLabel').textContent = 'Simulate'; } }
 $('playBtn').addEventListener('click', () => {
   if (playing) return stopPlay();
+  if (state.view !== 'sky') setView('sky');
   const n = state.res.samples.length; if (state.idx >= n - 1) state.idx = 0;
-  const dur = Math.min(20000, Math.max(8000, n * 25)); const startIdx = state.idx; const t0 = performance.now();
-  $('playIcon').setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z');
+  // whole trip in 20–45 s: slow enough to read the captions
+  const dur = Math.min(45000, Math.max(20000, n * 90)) * (n - 1 - state.idx) / Math.max(1, n - 1); const startIdx = state.idx; const t0 = performance.now();
+  $('playIcon').setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z'); $('playLabel').textContent = 'Pause';
+  if (matchMedia('(max-width:900px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' });
   const step = now => {
-    const i = Math.min(n - 1, Math.round(startIdx + (now - t0) / dur * (n - 1)));
+    const i = Math.min(n - 1, Math.max(startIdx, Math.round(startIdx + Math.max(0, now - t0) / Math.max(1, dur) * (n - 1 - startIdx))));
     $('slider').value = i; setIndex(i);
     if (i < n - 1) playing = requestAnimationFrame(step); else stopPlay();
   };
@@ -304,7 +348,7 @@ let map, mapLayer, mapCar;
 function drawMap(fit) {
   if (!map) {
     map = L.map('map', { zoomControl: false, attributionControl: true });
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.zoom({ position: 'topleft' }).addTo(map);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
     fit = true;
   }
@@ -327,12 +371,44 @@ function drawMap(fit) {
   if (fit) map.fitBounds(L.latLngBounds(c.map(p => [p[1], p[0]])), { padding: [30, 30] });
 }
 
-document.querySelector('.seg').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  state.view = b.dataset.view;
-  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
-  $('globe').hidden = state.view !== 'globe'; $('map').hidden = state.view !== 'map';
-  if (state.view === 'map' && state.res) { const first = !map; drawMap(first || state.mapStale); map.invalidateSize(); }
+let sky = null;
+function setView(v) {
+  state.view = v;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-selected', String(x.dataset.view === v)));
+  $('globe').hidden = v !== 'globe'; $('map').hidden = v !== 'map'; $('sky').hidden = v !== 'sky';
+  document.querySelectorAll('.gm').forEach(b => { b.hidden = v === 'sky'; });
+  document.querySelectorAll('.sk').forEach(b => { b.hidden = v !== 'sky'; });
+  $('stage').classList.toggle('on-map', v === 'map');
+  if (v === 'sky' && state.res) {
+    if (!sky) { sky = new SkyDome($('sky')); sky.onFollowChange = on => $('behindBtn').setAttribute('aria-pressed', String(on)); }
+    sky.resize(); const s = state.res.samples[state.idx]; const d = dayInfo(s); sky.setArc(d.points, d.marks); sky.update(s);
+  }
+  if (v === 'map' && state.res) { const first = !map; drawMap(first || state.mapStale); map.invalidateSize(); }
+}
+document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+$('behindBtn').addEventListener('click', () => { sky?.setFollow(true); $('behindBtn').setAttribute('aria-pressed', 'true'); });
+$('northBtn').addEventListener('click', () => { sky?.northUp(); $('behindBtn').setAttribute('aria-pressed', 'false'); });
+
+// "Show me at" a clock time during the trip
+$('atForm').addEventListener('submit', e => {
+  e.preventDefault(); stopPlay();
+  const v = $('atInput').value; const msg = $('atMsg'); msg.hidden = true;
+  if (!v || !state.res) return;
+  const [h, m] = v.split(':').map(Number); const smp = state.res.samples;
+  const fmtHM = ms => new Intl.DateTimeFormat('en-GB', { timeZone: state.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms).split(':').map(Number);
+  const target = h * 60 + m;
+  // first minute of the trip whose local clock matches (handles trips past midnight)
+  let best = -1, bestDiff = 1e9;
+  smp.forEach((s, i) => { const [hh, mm] = fmtHM(s.ms); const d = Math.abs(hh * 60 + mm - target); if (d < bestDiff) { bestDiff = d; best = i; } });
+  if (bestDiff > 2) {
+    const [h0, m0] = fmtHM(smp[0].ms), [h1, m1] = fmtHM(smp[smp.length - 1].ms);
+    const before = target < h0 * 60 + m0 && h1 * 60 + m1 > h0 * 60 + m0;
+    best = before ? 0 : smp.length - 1;
+    msg.textContent = `That time is outside this trip (${fmtTime(smp[0].ms)} – ${fmtTime(smp[smp.length - 1].ms)}), so showing the ${best === 0 ? 'start' : 'end'}.`; msg.hidden = false;
+  }
+  $('slider').value = best; setIndex(best);
+  if (state.view !== 'sky') setView('sky');
+  if (matchMedia('(max-width:900px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 $('fitBtn').addEventListener('click', () => { if (state.view === 'globe') globe.fitRoute(); else if (map) map.fitBounds(L.latLngBounds(state.track.coords.map(p => [p[1], p[0]])), { padding: [30, 30] }); });
 $('carBtn').addEventListener('click', () => { const s = state.res.samples[state.idx]; if (state.view === 'globe') globe.focusCar(); else if (map) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 12)); });

@@ -213,6 +213,6 @@ export class Globe {
       const base = m.userData.kind === 'car' ? 0.075 : 0.06;
       m.userData.sp.scale.setScalar(camD * base * (1 + 0.18 * Math.sin(s * 3 + m.userData.phase)));
     }
-    this.renderer.render(this.scene, this.camera);
+    if (!this.el.hidden) this.renderer.render(this.scene, this.camera);
   }
 }

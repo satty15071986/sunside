@@ -5,9 +5,11 @@ Which side of the car gets the sun? Pick a road trip and a start time; SunSide f
 - `js/sun.js` – sun position, subsolar point, bearings
 - `js/trip.js` – route sampling, left/right classification, verdict, time zones
 - `js/globe.js` – Three.js globe (day/night, atmosphere, markers, route, camera moves)
+- `js/skydome.js` – Sky view: car on a compass under a sky dome with today's sun path, sun ray, shadow and angles
+- `js/explain.js` – child-friendly captions explaining why the sun is left/right/ahead/low
 - `js/app.js` – search (Photon), routing (OSRM), UI, Leaflet map
 - `vendor/`, `data/` – libraries and world map, served locally (no build step)
 
 Run locally: `python3 -m http.server` then open http://localhost:8000. Test: `npm ci && node test/sun.test.mjs`.
 
-Roadmap: v1 car · v2 flights (great-circle) · v3 trains.
+Roadmap: v1.0 car · v1.1 Sky view, captions, Simulate, Show me at · v1.2 space view (spinning tilted Earth) · v2 flights · v3 trains.
