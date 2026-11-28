@@ -7,4 +7,4 @@
 - Place search: Ola Maps autocomplete when `OLA_MAPS_KEY` in js/config.js is set (India-wide apartments/landmarks), else Photon. Pin button opens a map picker (works without any key).
 - Android app: Capacitor shell in android/ that opens the live site (server.url), so web changes reach the app automatically. GitHub Actions (android.yml) builds a signed APK when android/ or capacitor.config.json changes and publishes it as release `app-v<versionName>`; download: https://github.com/satty15071986/sunside/releases/latest/download/sunside.apk
 - Native change = bump versionCode+versionName in android/app/build.gradle, appendUserAgent in capacitor.config.json, and "app" in version.json (shows the in-app "Update now" bar on older apps).
-- Signing key: android/sunside-release.jks.enc, unlocked by the SIGNING_PASSPHRASE repo secret. Never commit the decrypted .jks.
+- Signing key: made by the workflow on its first run, saved only as android/sunside-release.jks.enc (locked with the SIGNING_PASSPHRASE repo secret, which only the owner knows). Never commit the decrypted .jks; never delete the .enc (phones could no longer update).

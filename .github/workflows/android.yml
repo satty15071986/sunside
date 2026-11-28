@@ -25,7 +25,16 @@ jobs:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
           if [ -z "$SIGNING_PASSPHRASE" ]; then echo "::error::Add the SIGNING_PASSPHRASE secret (Settings > Secrets and variables > Actions)"; exit 1; fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -in android/sunside-release.jks.enc -out android/sunside-release.jks -pass env:SIGNING_PASSPHRASE
+          if [ ! -f android/sunside-release.jks.enc ]; then
+            # first build: make the signing key here, lock it with the secret and save only the locked copy
+            keytool -genkeypair -keystore android/sunside-release.jks -alias sunside -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" -dname "CN=SunSide, O=SunSide, C=IN"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in android/sunside-release.jks -out android/sunside-release.jks.enc -pass env:SIGNING_PASSPHRASE
+            git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add android/sunside-release.jks.enc && git commit -m "Add locked signing key [skip ci]" && git push
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -in android/sunside-release.jks.enc -out android/sunside-release.jks -pass env:SIGNING_PASSPHRASE
+          fi
       - name: Build signed APK
         env:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
