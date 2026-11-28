@@ -2,7 +2,7 @@ import { Globe } from './globe.js';
 import { subsolarPoint, compass } from './sun.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.0.0 (car)';
+const VERSION = 'v1.0.1 (car)';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
@@ -51,18 +51,24 @@ $('samples').addEventListener('click', e => {
 $('swapBtn').addEventListener('click', () => { const f = state.from, t = state.to; setPlace('from', t); setPlace('to', f); });
 
 // ---------- place search (Photon, OpenStreetMap data) ----------
+const KIND = { city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'Area', neighbourhood: 'Area', locality: 'Locality', county: 'District', state: 'State', district: 'District', street: 'Street', house: 'Address' };
+const RANK = { city: 0, town: 1, county: 2, district: 2, suburb: 3, village: 4, locality: 5, neighbourhood: 5, hamlet: 6 };
 async function geocode(q, bias) {
-  let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en`;
-  if (bias) url += `&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}`;
+  // a gentle location bias only, so small villages near you don't outrank the well-known town
+  let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en`;
+  if (bias) url += `&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}&location_bias_scale=0.1&zoom=7`;
   const r = await fetchT(url, 10000);
   if (!r.ok) throw new Error('search ' + r.status);
   const j = await r.json();
   return (j.features || []).map(f => {
     const p = f.properties || {};
-    const sub = [p.city && p.city !== p.name ? p.city : null, p.state, p.country].filter(Boolean).join(', ');
-    return { name: p.name || p.street || q, sub, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (p.countrycode || '').toLowerCase() };
+    const kind = KIND[p.type] || KIND[p.osm_value] || '';
+    const area = [p.city && p.city !== p.name ? p.city : null, p.county || p.district, p.state, p.country].filter((v, i, a) => v && a.indexOf(v) === i);
+    return { name: p.name || p.street || q, kind, type: p.type || p.osm_value || '', sub: (kind ? kind + ' · ' : '') + area.join(', '), area, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (p.countrycode || '').toLowerCase() };
   });
 }
+// "Digha, Purba Medinipur" – name plus district (or city/state) so a wrong match is easy to spot
+const placeLabel = it => it.area?.length ? `${it.name}, ${it.area[0]}` : it.name;
 function setupSearch(key) {
   const input = $(key + 'Input'), list = $(key + 'List');
   let timer, items = [], active = -1, seq = 0;
@@ -89,7 +95,7 @@ function setupSearch(key) {
     else if (e.key === 'Escape') close();
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
-  function pick(i) { const it = items[i]; if (!it) return; setPlace(key, { ...it, name: it.sub ? `${it.name}, ${it.sub.split(', ')[0]}` : it.name }); close(); if (key === 'from') $('toInput').focus(); }
+  function pick(i) { const it = items[i]; if (!it) return; setPlace(key, { ...it, name: placeLabel(it) }); close(); if (key === 'from') $('toInput').focus(); }
 }
 setupSearch('from'); setupSearch('to');
 
@@ -114,6 +120,10 @@ async function getRoute(a, b) {
   const rt = j.routes[0], coords = rt.geometry.coordinates;
   let durations = rt.legs[0]?.annotation?.duration;
   if (!durations || durations.length !== coords.length - 1) durations = null;
+  else { // keep per-stretch times consistent with the route's total time
+    const sum = durations.reduce((a, b) => a + b, 0);
+    if (sum > 0 && Math.abs(sum - rt.duration) / rt.duration > 0.05) durations = durations.map(d => d * rt.duration / sum);
+  }
   return { coords, durations, duration: rt.duration, distance: rt.distance };
 }
 
@@ -125,7 +135,11 @@ async function resolve(key) {
   if (!q) throw new Error(key === 'from' ? 'Type where you start from.' : 'Type where you are going.');
   const res = await geocode(q);
   if (!res.length) throw new Error(`Couldn't find “${q}”. Try a nearby town name.`);
-  const it = res[0]; setPlace(key, { ...it, name: it.sub ? `${it.name}, ${it.sub.split(', ')[0]}` : it.name });
+  // typed but not picked: among exact-name matches prefer a city or town over a same-named village
+  const exact = res.filter(r => r.name.toLowerCase() === q.toLowerCase());
+  const pool = exact.length ? exact : res;
+  const it = [...pool].sort((a, b) => (RANK[a.type] ?? 9) - (RANK[b.type] ?? 9))[0];
+  setPlace(key, { ...it, name: placeLabel(it) });
   return state[key];
 }
 
