@@ -1,0 +1,324 @@
+import { Globe } from './globe.js';
+import { subsolarPoint, compass } from './sun.js';
+import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
+
+const VERSION = 'v1.0.0 (car)';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+$('ver').textContent = VERSION;
+
+const state = window.__state = { from: null, to: null, route: null, res: null, tz: 'UTC', idx: 0, view: 'globe' };
+const SAMPLES = [
+  { label: 'Kolkata → Digha', from: { name: 'Kolkata', lat: 22.5726, lon: 88.3639, cc: 'in' }, to: { name: 'Digha', lat: 21.6266, lon: 87.5074, cc: 'in' } },
+  { label: 'Delhi → Jaipur', from: { name: 'New Delhi', lat: 28.6139, lon: 77.209, cc: 'in' }, to: { name: 'Jaipur', lat: 26.9124, lon: 75.7873, cc: 'in' } },
+  { label: 'Mumbai → Pune', from: { name: 'Mumbai', lat: 19.076, lon: 72.8777, cc: 'in' }, to: { name: 'Pune', lat: 18.5204, lon: 73.8567, cc: 'in' } },
+  { label: 'Bengaluru → Mysuru', from: { name: 'Bengaluru', lat: 12.9716, lon: 77.5946, cc: 'in' }, to: { name: 'Mysuru', lat: 12.2958, lon: 76.6394, cc: 'in' } },
+];
+
+// ---------- globe ----------
+const globe = window.__globe = new Globe($('globe'), {
+  onPick: kind => {
+    const s = state.res?.samples;
+    const msg = kind === 'start' ? `Start: ${state.from?.name}` : kind === 'end' ? `End: ${state.to?.name}` : s ? `Car at ${fmtTime(s[state.idx].ms)}` : '';
+    note(msg);
+  },
+});
+const tick = () => { const ms = state.res ? state.res.samples[state.idx].ms : Date.now(); const ss = subsolarPoint(ms); globe.setSun(ss.lat, ss.lon); };
+tick(); setInterval(() => { if (!state.res) tick(); }, 60000);
+
+let noteTimer;
+function note(msg) { const n = $('pickNote'); if (!msg) return; n.textContent = msg; n.hidden = false; clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 2500); }
+
+// ---------- form defaults & memory ----------
+function pad(n) { return String(n).padStart(2, '0'); }
+(function initDate() {
+  const d = new Date(Date.now() + 30 * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  $('dateInput').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  $('timeInput').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+})();
+try {
+  const saved = JSON.parse(localStorage.getItem('sunside') || 'null');
+  if (saved?.from && saved?.to) { setPlace('from', saved.from); setPlace('to', saved.to); if (saved.pace) $('paceInput').value = saved.pace; }
+} catch { /* storage unavailable */ }
+
+function setPlace(key, p) { state[key] = p; $(key + 'Input').value = p ? p.name : ''; }
+
+$('samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}">${esc(s.label)}</button>`).join('');
+$('samples').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const s = SAMPLES[+b.dataset.i]; setPlace('from', s.from); setPlace('to', s.to); run();
+});
+$('swapBtn').addEventListener('click', () => { const f = state.from, t = state.to; setPlace('from', t); setPlace('to', f); });
+
+// ---------- place search (Photon, OpenStreetMap data) ----------
+async function geocode(q, bias) {
+  let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en`;
+  if (bias) url += `&lat=${bias.lat.toFixed(3)}&lon=${bias.lon.toFixed(3)}`;
+  const r = await fetchT(url, 10000);
+  if (!r.ok) throw new Error('search ' + r.status);
+  const j = await r.json();
+  return (j.features || []).map(f => {
+    const p = f.properties || {};
+    const sub = [p.city && p.city !== p.name ? p.city : null, p.state, p.country].filter(Boolean).join(', ');
+    return { name: p.name || p.street || q, sub, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (p.countrycode || '').toLowerCase() };
+  });
+}
+function setupSearch(key) {
+  const input = $(key + 'Input'), list = $(key + 'List');
+  let timer, items = [], active = -1, seq = 0;
+  const close = () => { list.hidden = true; active = -1; };
+  const render = () => {
+    list.innerHTML = items.map((it, i) => `<li><button type="button" data-i="${i}" class="${i === active ? 'active' : ''}"><b>${esc(it.name)}</b><small>${esc(it.sub)}</small></button></li>`).join('');
+    list.hidden = !items.length;
+  };
+  input.addEventListener('input', () => {
+    state[key] = null; clearTimeout(timer);
+    const q = input.value.trim(); if (q.length < 2) { items = []; close(); return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      try { const res = await geocode(q, state[key === 'from' ? 'to' : 'from']); if (my === seq) { items = res; active = -1; render(); } } catch { /* ignore while typing */ }
+    }, 320);
+  });
+  list.addEventListener('pointerdown', e => e.preventDefault());
+  list.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick(+b.dataset.i); });
+  input.addEventListener('keydown', e => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); render(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); render(); e.preventDefault(); }
+    else if (e.key === 'Enter' && items.length) { pick(Math.max(0, active)); e.preventDefault(); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  function pick(i) { const it = items[i]; if (!it) return; setPlace(key, { ...it, name: it.sub ? `${it.name}, ${it.sub.split(', ')[0]}` : it.name }); close(); if (key === 'from') $('toInput').focus(); }
+}
+setupSearch('from'); setupSearch('to');
+
+$('locBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) return showStatus('Location is not available on this device.', true);
+  showStatus('Finding where you are…');
+  navigator.geolocation.getCurrentPosition(p => { setPlace('from', { name: 'My location', lat: p.coords.latitude, lon: p.coords.longitude, cc: '' }); hideStatus(); },
+    () => showStatus('Could not get your location. Type the start place instead.', true), { enableHighAccuracy: false, timeout: 12000 });
+});
+
+function showStatus(msg, err) { const s = $('status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ''); s.hidden = false; }
+function hideStatus() { $('status').hidden = true; }
+async function fetchT(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { return await fetch(url, { signal: c.signal }); } finally { clearTimeout(t); } }
+
+// ---------- routing (OSRM) ----------
+async function getRoute(a, b) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&annotations=duration`;
+  const r = await fetchT(url, 25000);
+  if (r.status === 429) throw new Error('The free route server is busy. Wait a minute and try again.');
+  const j = await r.json().catch(() => ({}));
+  if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.code === 'NoRoute' ? 'No road route between these places (is there a sea in the way?).' : 'Could not get a road route right now. Please try again.');
+  const rt = j.routes[0], coords = rt.geometry.coordinates;
+  let durations = rt.legs[0]?.annotation?.duration;
+  if (!durations || durations.length !== coords.length - 1) durations = null;
+  return { coords, durations, duration: rt.duration, distance: rt.distance };
+}
+
+$('tripForm').addEventListener('submit', e => { e.preventDefault(); run(); });
+
+async function resolve(key) {
+  if (state[key]) return state[key];
+  const q = $(key + 'Input').value.trim();
+  if (!q) throw new Error(key === 'from' ? 'Type where you start from.' : 'Type where you are going.');
+  const res = await geocode(q);
+  if (!res.length) throw new Error(`Couldn't find “${q}”. Try a nearby town name.`);
+  const it = res[0]; setPlace(key, { ...it, name: it.sub ? `${it.name}, ${it.sub.split(', ')[0]}` : it.name });
+  return state[key];
+}
+
+let routeKey = '';
+async function run() {
+  const btn = $('goBtn'); btn.disabled = true;
+  try {
+    showStatus('Finding the road route…');
+    const from = await resolve('from'), to = await resolve('to');
+    const key = `${from.lat},${from.lon}|${to.lat},${to.lon}`;
+    if (key !== routeKey || !state.route) { state.route = await getRoute(from, to); routeKey = key; state.newRoute = true; }
+    try { localStorage.setItem('sunside', JSON.stringify({ from, to, pace: $('paceInput').value })); } catch { /* ignore */ }
+    hideStatus(); compute();
+  } catch (err) {
+    showStatus(err.name === 'AbortError' ? 'The route server took too long. Check your internet and try again.' : (err.message || 'Something went wrong.'), true);
+  } finally { btn.disabled = false; }
+}
+
+// recompute instantly when time or speed changes (no new route needed)
+['dateInput', 'timeInput', 'paceInput'].forEach(id => $(id).addEventListener('change', () => { if (state.route && state.res) compute(); }));
+
+// ---------- analysis ----------
+function compute() {
+  const { from, to, route } = state;
+  let tz = 'UTC'; try { tz = tzlookup(from.lat, from.lon); } catch { /* fallback UTC */ }
+  state.tz = tz;
+  const [y, mo, d] = $('dateInput').value.split('-').map(Number);
+  const [h, mi] = $('timeInput').value.split(':').map(Number);
+  if (!y || isNaN(h)) return showStatus('Pick a date and a start time.', true);
+  const depart = zonedToUtc(y, mo, d, h, mi, tz);
+  const pace = +$('paceInput').value;
+  let durations = route.durations;
+  if (!durations) { // spread total time by distance if per-segment times are missing
+    const tmp = buildTrack(route.coords, null, 1); durations = [];
+    for (let i = 1; i < route.coords.length; i++) durations.push((tmp.cumD[i] - tmp.cumD[i - 1]) / tmp.totalD * route.duration);
+  }
+  const track = buildTrack(route.coords, durations, pace);
+  const res = analyse(track, depart, 60);
+  state.track = track; state.res = res; state.idx = 0;
+  state.driverRight = driverOnRight(from.cc || to.cc || (tz === 'Asia/Kolkata' ? 'in' : ''));
+  render(state.newRoute); state.newRoute = false;
+}
+
+const fmtTime = ms => new Intl.DateTimeFormat('en-IN', { timeZone: state.tz, hour: 'numeric', minute: '2-digit' }).format(ms);
+const fmtDay = ms => new Intl.DateTimeFormat('en-IN', { timeZone: state.tz, weekday: 'short', day: 'numeric', month: 'short' }).format(ms);
+const fmtDur = min => { min = Math.round(min); const h = Math.floor(min / 60), m = min % 60; return h ? `${h} h ${pad(m)} m` : `${m} min`; };
+const km = m => m >= 10000 ? `${Math.round(m / 1000)} km` : `${(m / 1000).toFixed(1)} km`;
+
+function colorAtTime(tt) { const s = state.res.samples; return CLASSES[s[Math.min(s.length - 1, Math.floor(tt / 60))].cls].color; }
+
+function render(newRoute) {
+  const { res, track, from, to } = state;
+  $('results').hidden = false; $('stageTools').hidden = false;
+  // globe route, thinned to ~1500 points
+  const n = track.coords.length, stride = Math.max(1, Math.floor(n / 1500));
+  const pts = [];
+  for (let i = 0; i < n; i += stride) pts.push({ lat: track.coords[i][1], lon: track.coords[i][0], color: colorAtTime(track.cumT[i]), tt: track.cumT[i] });
+  if (pts[pts.length - 1].tt !== track.cumT[n - 1]) pts.push({ lat: track.coords[n - 1][1], lon: track.coords[n - 1][0], color: colorAtTime(track.cumT[n - 1]), tt: track.cumT[n - 1] });
+  if (newRoute || !globe.line) globe.setRoute(pts, from, to); else globe.updateRouteColors(pts.map(p => p.color));
+  if (state.view === 'map') drawMap(newRoute);
+  else state.mapStale = true;
+
+  // verdict
+  const v = verdict(res);
+  const first = res.samples[0], last = res.samples[res.samples.length - 1];
+  const sideWord = s => s === 'left' ? (state.driverRight ? 'passenger side' : "driver's side") : (state.driverRight ? "driver's side" : 'passenger side');
+  const sunny = res.tally.left + res.tally.right + res.tally.ahead + res.tally.behind + res.tally.overhead;
+  $('verdict').innerHTML = `
+    <div class="kicker">${esc(from.name)} → ${esc(to.name)}</div>
+    <div class="big">${v.side ? `Sit on the <em>${v.side.toUpperCase()}</em>` : esc(v.title)}</div>
+    <p>${esc(v.note)}${v.side ? ` That's the ${sideWord(v.side)}.` : ''}</p>
+    <div class="meta">
+      <span class="pill">${fmtDay(first.ms)}, ${fmtTime(first.ms)} → ${fmtTime(last.ms)}${fmtDay(first.ms) !== fmtDay(last.ms) ? ' (' + fmtDay(last.ms) + ')' : ''}</span>
+      <span class="pill">${km(track.totalD)}</span><span class="pill">${fmtDur(track.totalT / 60)} driving</span>
+      <span class="pill">${fmtDur(sunny)} in daylight</span>
+    </div>
+    ${res.glareMin >= 3 ? `<div class="warn">Low sun ahead for about ${fmtDur(res.glareMin)}, from ${fmtTime(res.firstGlare)}. Expect windscreen glare; keep sunglasses handy.</div>` : ''}`;
+
+  // strip + ticks
+  const total = res.samples[res.samples.length - 1].ms - first.ms || 1;
+  $('strip').innerHTML = res.phases.map(p => `<span style="width:${((p.end - p.start) / total * 100).toFixed(3)}%;background:${CLASSES[p.cls].color}" title="${CLASSES[p.cls].label}"></span>`).join('');
+  const hrs = total / 3600000, stepH = hrs <= 3 ? 0.5 : hrs <= 8 ? 1 : hrs <= 16 ? 2 : hrs <= 30 ? 4 : 6;
+  const ticks = []; const firstTick = Math.ceil(first.ms / (stepH * 3600000)) * stepH * 3600000;
+  for (let t = firstTick; t <= last.ms; t += stepH * 3600000) { const x = (t - first.ms) / total * 100; const edge = Math.min(30, 70 / Math.max(1, $('strip').clientWidth) * 100); if (x > edge && x < 100 - edge && (!ticks.lastX || x - ticks.lastX > edge)) { ticks.lastX = x; ticks.push(`<span style="left:${x}%">${fmtTime(t)}</span>`); } }
+  $('ticks').innerHTML = `<span style="left:0;transform:none">${fmtTime(first.ms)}</span>${ticks.join('')}<span style="left:auto;right:0;transform:none">${fmtTime(last.ms)}</span>`;
+  const sl = $('slider'); sl.max = res.samples.length - 1; sl.value = 0;
+
+  // bars
+  const t = res.tally, rows = [
+    ['left', 'Sun on left', t.left], ['right', 'Sun on right', t.right],
+    ['ahead', 'Ahead', t.ahead], ['behind', 'Behind', t.behind], ['overhead', 'Overhead', t.overhead], ['night', 'Dark', t.night]];
+  const maxv = Math.max(...rows.map(r => r[2]), 1);
+  $('bars').innerHTML = rows.filter(r => r[2] >= 0.5 || r[0] === 'left' || r[0] === 'right').map(r => `<div class="bar-row"><span><i style="background:${CLASSES[r[0]].color}"></i>${r[1]}</span><div class="track"><div class="fill" style="width:${(r[2] / maxv * 100).toFixed(1)}%;background:${CLASSES[r[0]].color}"></div></div><span class="num">${fmtDur(r[2])}</span></div>`).join('');
+
+  // phases table
+  const shady = { left: 'Right', right: 'Left', ahead: 'Both', behind: 'Both', overhead: 'Both', night: '—' };
+  $('phaseRows').innerHTML = res.phases.map(p => `<tr><td>${fmtTime(p.start)}–${fmtTime(p.end)}</td><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:${CLASSES[p.cls].color}"></i>${CLASSES[p.cls].short}</td><td>${shady[p.cls]}</td><td class="num">${fmtDur((p.end - p.start) / 60000)}</td></tr>`).join('');
+  $('tzNote').textContent = `Times are shown in ${state.tz} (the start point's time zone). Driver sits on the ${state.driverRight ? 'right' : 'left'} here.`;
+  setIndex(0);
+  if (matchMedia('(max-width:900px)').matches) $('verdict').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ---------- scrubbing ----------
+function setIndex(i) {
+  const s = state.res.samples[i]; state.idx = i;
+  const ss = subsolarPoint(s.ms); globe.setSun(ss.lat, ss.lon); globe.setCar(s.lat, s.lon);
+  if (mapCar) mapCar.setLatLng([s.lat, s.lon]);
+  $('nowTime').textContent = fmtTime(s.ms);
+  $('nowSub').textContent = `${km(s.dist)} of ${km(state.track.totalD)} · heading ${compass(s.heading)}`;
+  drawCar(s);
+  const c = CLASSES[s.cls];
+  const height = s.el <= 0 ? 'below the horizon' : s.el < 15 ? `low, ${Math.round(s.el)}° up` : s.el < 45 ? `${Math.round(s.el)}° up` : `high, ${Math.round(s.el)}° up`;
+  const what = {
+    left: 'Left windows get direct sun. Right side is shaded.', right: 'Right windows get direct sun. Left side is shaded.',
+    ahead: s.el < 20 ? 'Low sun through the windscreen — glare for the driver.' : 'Sun through the windscreen; both sides fairly shaded.',
+    behind: 'Sun through the rear glass; both sides fairly shaded.', overhead: 'Sun nearly overhead; the roof takes it.', night: 'Dark. No sun to worry about.' }[s.cls];
+  $('readout').innerHTML = `<div class="side" style="color:${c.color}">${c.label}</div><div>${what}</div>
+    <dl><dt>Sun height</dt><dd>${height}</dd><dt>Sun direction</dt><dd>${compass(s.az)} (${Math.round(s.az)}°)</dd><dt>Car heading</dt><dd>${compass(s.heading)} (${Math.round(s.heading)}°)</dd></dl>`;
+}
+$('slider').addEventListener('input', e => { stopPlay(); setIndex(+e.target.value); });
+
+let playing = null;
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; $('playIcon').setAttribute('d', 'M8 5v14l11-7z'); } }
+$('playBtn').addEventListener('click', () => {
+  if (playing) return stopPlay();
+  const n = state.res.samples.length; if (state.idx >= n - 1) state.idx = 0;
+  const dur = Math.min(20000, Math.max(8000, n * 25)); const startIdx = state.idx; const t0 = performance.now();
+  $('playIcon').setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z');
+  const step = now => {
+    const i = Math.min(n - 1, Math.round(startIdx + (now - t0) / dur * (n - 1)));
+    $('slider').value = i; setIndex(i);
+    if (i < n - 1) playing = requestAnimationFrame(step); else stopPlay();
+  };
+  playing = requestAnimationFrame(step);
+});
+
+// car seen from above; ahead is up, the sun sits around it at its relative bearing
+function drawCar(s) {
+  const night = s.el <= 0, r = night ? 0 : 92 * (1 - Math.max(0, s.el) / 110);
+  const a = s.rel * Math.PI / 180, sx = Math.sin(a) * r, sy = -Math.cos(a) * r;
+  const lit = s.cls === 'left' ? 'L' : s.cls === 'right' ? 'R' : '';
+  const sunC = '#ffb238', shadeC = '#5aa9e6', winL = lit === 'L' ? sunC : shadeC, winR = lit === 'R' ? sunC : shadeC;
+  const dx = state.driverRight ? 11 : -11;
+  $('carView').innerHTML = `
+    <circle r="100" fill="none" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="3 5"/>
+    <text y="-100" dy="-2" text-anchor="middle" font-size="11" fill="currentColor" opacity=".55">AHEAD</text>
+    <text x="-74" y="4" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity=".7">LEFT</text>
+    <text x="74" y="4" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity=".7">RIGHT</text>
+    ${!night && lit ? `<polygon points="${lit === 'R' ? '-26,-38 -26,40 -60,52 -60,-50' : '26,-38 26,40 60,52 60,-50'}" fill="#5aa9e6" opacity=".18"/>` : ''}
+    <rect x="-27" y="-52" width="54" height="104" rx="17" fill="#e9eef5" stroke="#1d2b3d" stroke-width="2.5"/>
+    <path d="M-21 -30 Q0 -40 21 -30 L18 -16 Q0 -21 -18 -16Z" fill="${s.cls === 'ahead' ? sunC : '#9fc4ea'}"/>
+    <path d="M-19 30 Q0 37 19 30 L17 20 Q0 24 -17 20Z" fill="${s.cls === 'behind' ? sunC : '#9fc4ea'}"/>
+    <rect x="-26" y="-12" width="5" height="28" rx="2" fill="${winL}"/><rect x="21" y="-12" width="5" height="28" rx="2" fill="${winR}"/>
+    <circle cx="${dx}" cy="-6" r="6" fill="#1d2b3d"/><text x="${dx}" y="-3" font-size="8" text-anchor="middle" fill="#fff" font-weight="700">D</text>
+    ${night ? `<path d="M0 -84 a12 12 0 1 0 12 14 a9 9 0 1 1 -12 -14z" fill="#c9d6ea" opacity=".8"/>`
+      : `<line x1="${sx}" y1="${sy}" x2="${sx * 0.35}" y2="${sy * 0.35}" stroke="${sunC}" stroke-width="3" stroke-dasharray="2 5" stroke-linecap="round"/>
+         <circle cx="${sx}" cy="${sy}" r="13" fill="${sunC}"/><circle cx="${sx}" cy="${sy}" r="19" fill="${sunC}" opacity=".25"/>`}`;
+}
+
+// ---------- 2D map (Leaflet + OpenStreetMap tiles) ----------
+let map, mapLayer, mapCar;
+function drawMap(fit) {
+  if (!map) {
+    map = L.map('map', { zoomControl: false, attributionControl: true });
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(map);
+    fit = true;
+  }
+  if (mapLayer) mapLayer.remove();
+  mapLayer = L.layerGroup().addTo(map);
+  const { track, res } = state; const c = track.coords;
+  let seg = [[c[0][1], c[0][0]]], cls = res.samples[0].cls;
+  const flush = () => { if (seg.length > 1) L.polyline(seg, { color: CLASSES[cls].color, weight: 6, opacity: 0.95 }).addTo(mapLayer); };
+  for (let i = 1; i < c.length; i++) {
+    const k = res.samples[Math.min(res.samples.length - 1, Math.floor(track.cumT[i] / 60))].cls;
+    seg.push([c[i][1], c[i][0]]);
+    if (k !== cls) { flush(); seg = [[c[i][1], c[i][0]]]; cls = k; }
+  }
+  flush();
+  L.circleMarker([c[0][1], c[0][0]], { radius: 8, color: '#fff', weight: 3, fillColor: '#30d678', fillOpacity: 1 }).bindTooltip('Start').addTo(mapLayer);
+  L.circleMarker([c[c.length - 1][1], c[c.length - 1][0]], { radius: 8, color: '#fff', weight: 3, fillColor: '#ff4860', fillOpacity: 1 }).bindTooltip('End').addTo(mapLayer);
+  const s = res.samples[state.idx];
+  mapCar = L.circleMarker([s.lat, s.lon], { radius: 9, color: '#0b1d33', weight: 3, fillColor: '#78c8ff', fillOpacity: 1 }).addTo(mapLayer);
+  state.mapStale = false;
+  if (fit) map.fitBounds(L.latLngBounds(c.map(p => [p[1], p[0]])), { padding: [30, 30] });
+}
+
+document.querySelector('.seg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.view = b.dataset.view;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  $('globe').hidden = state.view !== 'globe'; $('map').hidden = state.view !== 'map';
+  if (state.view === 'map' && state.res) { const first = !map; drawMap(first || state.mapStale); map.invalidateSize(); }
+});
+$('fitBtn').addEventListener('click', () => { if (state.view === 'globe') globe.fitRoute(); else if (map) map.fitBounds(L.latLngBounds(state.track.coords.map(p => [p[1], p[0]])), { padding: [30, 30] }); });
+$('carBtn').addEventListener('click', () => { const s = state.res.samples[state.idx]; if (state.view === 'globe') globe.focusCar(); else if (map) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 12)); });

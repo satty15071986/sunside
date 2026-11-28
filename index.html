@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1d33">
+<title>SunSide – which side gets the sun?</title>
+<meta name="description" content="Plan a road trip and see, minute by minute, which side of the car gets the sun.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/tz.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
+</head>
+<body>
+<div class="app">
+  <section class="stage" id="stage" aria-label="Globe">
+    <div id="globe" class="view"></div>
+    <div id="map" class="view" hidden></div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ffb238"/><path d="M16 9a7 7 0 0 0 0 14z" fill="#2f8fd8"/><g stroke="#ffb238" stroke-width="2.2" stroke-linecap="round"><path d="M16 2v3M16 27v3M2 16h3M27 16h3M6 6l2 2M24 24l2 2M26 6l-2 2M8 24l-2 2"/></g></svg><span>SunSide</span></div>
+    <div class="stage-tools" id="stageTools" hidden>
+      <div class="seg" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-view="globe">Globe</button>
+        <button type="button" role="tab" aria-selected="false" data-view="map">Map</button>
+      </div>
+      <button type="button" class="chip-btn" id="fitBtn">Whole route</button>
+      <button type="button" class="chip-btn" id="carBtn">Go to car</button>
+    </div>
+    <div class="pick-note" id="pickNote" hidden></div>
+  </section>
+
+  <section class="panel">
+    <form id="tripForm" class="card form" autocomplete="off" novalidate>
+      <h1>Which side of the car gets the sun?</h1>
+      <p class="lede">Pick a road trip and a start time. SunSide follows the real road and the real sun, minute by minute.</p>
+      <div class="field place">
+        <label for="fromInput">From</label>
+        <div class="input-row">
+          <input id="fromInput" type="text" placeholder="City, town or address" enterkeyhint="next">
+          <button type="button" class="icon-btn" id="locBtn" aria-label="Use my location" title="Use my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7" fill="none"/></svg></button>
+        </div>
+        <ul class="suggest" id="fromList" role="listbox" hidden></ul>
+      </div>
+      <button type="button" class="swap" id="swapBtn" aria-label="Swap start and end"><svg viewBox="0 0 24 24"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/></svg></button>
+      <div class="field place">
+        <label for="toInput">To</label>
+        <input id="toInput" type="text" placeholder="Where are you going?" enterkeyhint="go">
+        <ul class="suggest" id="toList" role="listbox" hidden></ul>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="dateInput">Date</label><input id="dateInput" type="date" required></div>
+        <div class="field"><label for="timeInput">Leave at</label><input id="timeInput" type="time" required></div>
+      </div>
+      <div class="field">
+        <label for="paceInput">Road speed</label>
+        <select id="paceInput">
+          <option value="1">Open highway – as fast as the map says</option>
+          <option value="1.2" selected>Normal – 20% slower than the map</option>
+          <option value="1.4">Busy – 40% slower</option>
+          <option value="1.7">Heavy traffic – 70% slower</option>
+        </select>
+      </div>
+      <button class="go" id="goBtn" type="submit">Show sun side</button>
+      <div class="samples"><span>Try:</span><div id="samples"></div></div>
+    </form>
+
+    <div id="status" class="status" role="status" hidden></div>
+
+    <div id="results" hidden>
+      <article class="card verdict" id="verdict"></article>
+
+      <article class="card scrub">
+        <div class="scrub-head">
+          <div><div class="now-time" id="nowTime">–</div><div class="now-sub" id="nowSub"></div></div>
+          <button type="button" class="play" id="playBtn" aria-label="Play the trip"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+        </div>
+        <div class="track-wrap">
+          <div class="strip" id="strip"></div>
+          <input type="range" id="slider" min="0" max="100" value="0" step="1" aria-label="Time along the trip">
+          <div class="ticks" id="ticks"></div>
+        </div>
+        <div class="car-row">
+          <svg id="carView" viewBox="-110 -110 220 220" role="img" aria-label="Car seen from above with the sun around it"></svg>
+          <div class="readout" id="readout"></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>Time with the sun on each side</h2>
+        <div id="bars" class="bars"></div>
+      </article>
+
+      <article class="card">
+        <h2>Stage by stage</h2>
+        <table class="phases"><thead><tr><th>Time</th><th>Sun is</th><th>Shady side</th><th class="num">For</th></tr></thead><tbody id="phaseRows"></tbody></table>
+      </article>
+
+      <details class="card how">
+        <summary>How this works</summary>
+        <ol>
+          <li>The road route comes from OpenStreetMap (OSRM), split into one-minute steps using its expected speed on each stretch, slowed by your road-speed choice.</li>
+          <li>For each minute, SunSide works out where you are and which way the car points (averaged over 500 m of road so bends don't flicker).</li>
+          <li>The sun's compass direction and height come from the NOAA solar formula for that place and moment.</li>
+          <li>Sun direction minus car direction tells you the side: 0° is straight ahead, 90° your right, 270° your left. Low side sun counts more than high sun, because it shines straight through the window.</li>
+        </ol>
+        <p class="small" id="tzNote"></p>
+      </details>
+    </div>
+
+    <footer class="foot">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Routing: <a href="https://project-osrm.org/">OSRM</a> · Search: <a href="https://photon.komoot.io/">Photon</a> · <span id="ver"></span></footer>
+  </section>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
