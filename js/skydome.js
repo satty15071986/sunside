@@ -8,7 +8,7 @@ const R = 8; // dome radius
 // azimuth clockwise from north, elevation up from horizon. North = -Z, East = +X.
 export const sky2v = (az, el, r = 1) => new THREE.Vector3(r * Math.cos(el * RAD) * Math.sin(az * RAD), r * Math.sin(el * RAD), -r * Math.cos(el * RAD) * Math.cos(az * RAD));
 
-function label(text, { size = 34, color = '#fff', bg = null, scale = 1 } = {}) {
+export function label(text, { size = 34, color = '#fff', bg = null, scale = 1 } = {}) {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   const font = `700 ${size}px Manrope, system-ui, sans-serif`;
   g.font = font; const w = Math.ceil(g.measureText(text).width) + 28, h = size + 20;

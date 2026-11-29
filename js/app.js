@@ -1,11 +1,12 @@
 import { Globe } from './globe.js';
 import { subsolarPoint, compass, sunPosition } from './sun.js';
 import { SkyDome } from './skydome.js';
+import { SpaceView } from './space.js';
 import { explain } from './explain.js';
 import { OLA_MAPS_KEY } from './config.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.2.1 (car + sky + pin)';
+const VERSION = 'v1.3.0 (car + sky + space)';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
@@ -235,6 +236,7 @@ function render(newRoute) {
   for (let i = 0; i < n; i += stride) pts.push({ lat: track.coords[i][1], lon: track.coords[i][0], color: colorAtTime(track.cumT[i]), tt: track.cumT[i] });
   if (pts[pts.length - 1].tt !== track.cumT[n - 1]) pts.push({ lat: track.coords[n - 1][1], lon: track.coords[n - 1][0], color: colorAtTime(track.cumT[n - 1]), tt: track.cumT[n - 1] });
   if (newRoute || !globe.line) globe.setRoute(pts, from, to); else globe.updateRouteColors(pts.map(p => p.color));
+  state.routePts = pts; if (space && newRoute) space.setRoute(pts);
   if (state.view === 'map') drawMap(newRoute);
   else state.mapStale = true;
 
@@ -299,6 +301,7 @@ function setIndex(i) {
     <dl><dt>Sun height</dt><dd>${height}</dd><dt>Sun direction</dt><dd>${compass(s.az)} (${Math.round(s.az)}°)</dd><dt>Car heading</dt><dd>${compass(s.heading)} (${Math.round(s.heading)}°)</dd></dl>`;
   const day = dayInfo(s);
   if (sky) { if (day.changed) sky.setArc(day.points, day.marks); sky.update(s); }
+  if (space) space.update(s);
   const ex = explain(s, day);
   const cap = $('caption');
   cap.innerHTML = `<b><span class="t">${fmtTime(s.ms)}</span>${esc(ex.title)}</b><span>${esc(ex.short)}</span>${state.whyOpen ? `<span class="why">${ex.lines.map(esc).join(' ')}</span>` : ''}<button type="button" class="why-btn" id="whyBtn">${state.whyOpen ? 'Less' : 'Why?'}</button>`;
@@ -340,7 +343,7 @@ let playing = null;
 function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; $('playIcon').setAttribute('d', 'M8 5v14l11-7z'); $('playLabel').textContent = 'Simulate'; } }
 $('playBtn').addEventListener('click', () => {
   if (playing) return stopPlay();
-  if (state.view !== 'sky') setView('sky');
+  if (state.view !== 'sky' && state.view !== 'space') setView('sky');
   const n = state.res.samples.length; if (state.idx >= n - 1) state.idx = 0;
   // whole trip in 20–45 s: slow enough to read the captions
   const dur = Math.min(45000, Math.max(20000, n * 90)) * (n - 1 - state.idx) / Math.max(1, n - 1); const startIdx = state.idx; const t0 = performance.now();
@@ -405,13 +408,19 @@ function drawMap(fit) {
   if (fit) map.fitBounds(L.latLngBounds(c.map(p => [p[1], p[0]])), { padding: [30, 30] });
 }
 
-let sky = null;
+let sky = null, space = null;
 function setView(v) {
   state.view = v;
   document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-selected', String(x.dataset.view === v)));
-  $('globe').hidden = v !== 'globe'; $('map').hidden = v !== 'map'; $('sky').hidden = v !== 'sky';
-  document.querySelectorAll('.gm').forEach(b => { b.hidden = v === 'sky'; });
+  $('globe').hidden = v !== 'globe'; $('map').hidden = v !== 'map'; $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space';
+  document.querySelectorAll('.gm').forEach(b => { b.hidden = v === 'sky' || v === 'space'; });
   document.querySelectorAll('.sk').forEach(b => { b.hidden = v !== 'sky'; });
+  document.querySelectorAll('.sp').forEach(b => { b.hidden = v !== 'space'; });
+  $('spaceNote').hidden = v !== 'space';
+  if (v === 'space' && state.res) {
+    if (!space) { space = new SpaceView($('space')); space.onModeChange = m => { $('wideBtn').setAttribute('aria-pressed', String(m === 'wide')); $('placeBtn').setAttribute('aria-pressed', String(m === 'place')); }; }
+    space.resize(); if (state.routePts) space.setRoute(state.routePts); space.update(state.res.samples[state.idx]);
+  }
   $('stage').classList.toggle('on-map', v === 'map');
   if (v === 'sky' && state.res) {
     if (!sky) { sky = new SkyDome($('sky')); sky.onFollowChange = on => $('behindBtn').setAttribute('aria-pressed', String(on)); }
@@ -422,6 +431,8 @@ function setView(v) {
 document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
 $('behindBtn').addEventListener('click', () => { sky?.setFollow(true); $('behindBtn').setAttribute('aria-pressed', 'true'); });
 $('northBtn').addEventListener('click', () => { sky?.northUp(); $('behindBtn').setAttribute('aria-pressed', 'false'); });
+$('wideBtn').addEventListener('click', () => { space?.setMode('wide'); space?.onModeChange('wide'); });
+$('placeBtn').addEventListener('click', () => { space?.setMode('place'); space?.onModeChange('place'); });
 
 // "Show me at" a clock time during the trip
 $('atForm').addEventListener('submit', e => {
@@ -441,7 +452,7 @@ $('atForm').addEventListener('submit', e => {
     msg.textContent = `That time is outside this trip (${fmtTime(smp[0].ms)} – ${fmtTime(smp[smp.length - 1].ms)}), so showing the ${best === 0 ? 'start' : 'end'}.`; msg.hidden = false;
   }
   $('slider').value = best; setIndex(best);
-  if (state.view !== 'sky') setView('sky');
+  if (state.view !== 'sky' && state.view !== 'space') setView('sky');
   if (matchMedia('(max-width:900px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 $('fitBtn').addEventListener('click', () => { if (state.view === 'globe') globe.fitRoute(); else if (map) map.fitBounds(L.latLngBounds(state.track.coords.map(p => [p[1], p[0]])), { padding: [30, 30] }); });

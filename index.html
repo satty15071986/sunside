@@ -24,6 +24,8 @@
   <section class="stage" id="stage" aria-label="Globe">
     <div id="globe" class="view"></div>
     <div id="sky" class="view" hidden></div>
+    <div id="space" class="view" hidden></div>
+    <div class="space-note" id="spaceNote" hidden>Not to scale: the real Sun is 109× wider than Earth and 150 million km away.</div>
     <div id="map" class="view" hidden></div>
     <div class="caption" id="caption" hidden aria-live="polite"></div>
     <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ffb238"/><path d="M16 9a7 7 0 0 0 0 14z" fill="#2f8fd8"/><g stroke="#ffb238" stroke-width="2.2" stroke-linecap="round"><path d="M16 2v3M16 27v3M2 16h3M27 16h3M6 6l2 2M24 24l2 2M26 6l-2 2M8 24l-2 2"/></g></svg><span>SunSide</span></div>
@@ -31,12 +33,15 @@
       <div class="seg" role="tablist">
         <button type="button" role="tab" aria-selected="true" data-view="globe">Globe</button>
         <button type="button" role="tab" aria-selected="false" data-view="sky">Sky</button>
+        <button type="button" role="tab" aria-selected="false" data-view="space">Space</button>
         <button type="button" role="tab" aria-selected="false" data-view="map">Map</button>
       </div>
       <button type="button" class="chip-btn gm" id="fitBtn">Whole route</button>
       <button type="button" class="chip-btn gm" id="carBtn">Go to car</button>
       <button type="button" class="chip-btn sk" id="behindBtn" aria-pressed="true" hidden>Behind car</button>
       <button type="button" class="chip-btn sk" id="northBtn" hidden>North up</button>
+      <button type="button" class="chip-btn sp" id="wideBtn" aria-pressed="true" hidden>Sun &amp; Earth</button>
+      <button type="button" class="chip-btn sp" id="placeBtn" aria-pressed="false" hidden>Zoom to car</button>
     </div>
     <div class="pick-note" id="pickNote" hidden></div>
   </section>

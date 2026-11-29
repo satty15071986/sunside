@@ -152,3 +152,5 @@ td:first-child{white-space:nowrap}
 .picker-foot{padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line)}
 .src-note{font-size:12px;color:var(--mute);padding:6px 10px}
 .update-bar{position:fixed;left:0;right:0;top:0;z-index:3000;background:#ff7a1a;color:#fff;text-align:center;font-weight:800;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;text-decoration:none}
+.space-note{position:absolute;left:12px;top:calc(56px + env(safe-area-inset-top));z-index:500;max-width:min(320px,60%);font-size:12px;line-height:1.35;color:#c9d6ea;background:rgba(5,12,24,.6);padding:6px 9px;border-radius:10px}
+@media (max-width:900px){.space-note{top:auto;bottom:auto;top:calc(96px + env(safe-area-inset-top));font-size:11px}}

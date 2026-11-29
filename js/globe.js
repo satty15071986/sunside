@@ -21,7 +21,14 @@ function glowTexture(inner, outer) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-async function landTexture(maxSize) {
+const canvasCache = {};
+export async function landTexture(maxSize) {
+  if (!canvasCache[maxSize]) canvasCache[maxSize] = drawLand(maxSize);
+  const t = new THREE.CanvasTexture(await canvasCache[maxSize]);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+async function drawLand(maxSize) {
   const topo = await (await fetch('data/countries-50m.json')).json();
   const W = maxSize, H = maxSize / 2;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -40,9 +47,7 @@ async function landTexture(maxSize) {
   g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;
   for (let lon = -180; lon <= 180; lon += 15) { const x = (lon + 180) / 360 * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let lat = -75; lat <= 75; lat += 15) { const y = (90 - lat) / 180 * H; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+  return c;
 }
 
 export class Globe {
