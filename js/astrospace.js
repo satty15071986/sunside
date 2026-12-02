@@ -68,8 +68,14 @@ export class SpaceView {
     const hz = new THREE.Mesh(new THREE.CircleGeometry(0.17, 48), new THREE.MeshBasicMaterial({ color: 0x6fd08a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
     this.you.add(hz); this.hz = hz;
     const ring = []; for (let a = 0; a <= 360; a += 6) ring.push(new THREE.Vector3(0.17 * Math.cos(a * Math.PI / 180), 0.17 * Math.sin(a * Math.PI / 180), 0)); this.you.add(line(ring, 0x9df0b4, 0.9));
-    this.you.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0.26)], 0xffffff));
-    const youL = sl('You', { size: 22, color: '#d9ffe4', bg: 'rgba(10,50,25,.75)' }); youL.position.set(0, 0, 0.28); this.you.add(youL); this.closeOnly = [youL];
+    this.you.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0.34)], 0xffffff));
+    const youL = sl('You', { size: 22, color: '#d9ffe4', bg: 'rgba(10,50,25,.75)' }); youL.position.set(0, 0, 0.36); this.you.add(youL); this.closeOnly = [youL];
+    // compass on your horizon disc: local x = East, y = North, z = straight up
+    for (const [t, x, y, col] of [['N', 0, 1, '#ff8a8a'], ['E', 1, 0, '#ffffff'], ['S', 0, -1, '#ffffff'], ['W', -1, 0, '#ffffff']]) {
+      this.you.add(line([new THREE.Vector3(0, 0, 0.002), new THREE.Vector3(x * 0.2, y * 0.2, 0.002)], t === 'N' ? 0xff8a8a : 0xffffff, 0.9));
+      const l = label(t, { size: 26, color: col, bg: 'rgba(0,0,0,.55)', below: false }); l.scale.multiplyScalar(0.75);
+      l.position.set(x * 0.25, y * 0.25, 0.01); this.you.add(l); this.closeOnly.push(l);
+    }
 
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 32, 24), new THREE.MeshLambertMaterial({ color: 0xdedbd2 })); s.add(this.moon);
     this.moonL = sl('Moon', { size: 24, color: '#fff' }); s.add(this.moonL);
@@ -111,7 +117,11 @@ export class SpaceView {
     this.you.position.copy(youLocal);
     const upW = cv(sp.you).normalize();
     // face the horizon disc along "straight up" (local +z of the group points up)
-    const qWorld = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), upW);
+    // full local frame at your spot: East, North (towards the North Pole along the ground), Up
+    const poleW = cv(sp.pole).normalize();
+    const northW = poleW.clone().sub(upW.clone().multiplyScalar(poleW.dot(upW))).normalize();
+    const eastW = northW.clone().cross(upW).normalize();
+    const qWorld = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(eastW, northW, upW));
     this.you.quaternion.copy(this.spin.quaternion.clone().invert().multiply(qWorld));
     this.V = V; this.youW = E.clone().add(upW.clone().multiplyScalar(EARTH_R * 1.01)); this.upW = upW; this.E = E;
 
