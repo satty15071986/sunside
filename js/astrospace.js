@@ -20,6 +20,14 @@ function glowTex() {
   grd.addColorStop(0, 'rgba(255,240,180,1)'); grd.addColorStop(0.3, 'rgba(255,180,60,.5)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+function starTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 30); grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,220,140,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(255,240,200,.95)'; g.beginPath();
+  for (let i = 0; i < 8; i++) { const r = i % 2 ? 9 : 62, a = i * Math.PI / 4; g.lineTo(64 + r * Math.sin(a), 64 - r * Math.cos(a)); }
+  g.closePath(); g.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 const sl = (t, o) => { const l = label(t, o); l.center.set(0.5, 0); return l; };
 
 export class SpaceView {
@@ -69,6 +77,9 @@ export class SpaceView {
     this.venusL = sl('Venus', { size: 26, color: '#ffeeb8' }); s.add(this.venusL);
     this.earthL = sl('Earth', { size: 26, color: '#cfe8ff' }); s.add(this.earthL);
     this.dyn = new THREE.Group(); s.add(this.dyn);
+    this.polStar = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xfff0b8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.polStar.scale.setScalar(0.6); this.polStar.visible = false; s.add(this.polStar);
+    this.polL = sl('Polaris (North Star) – this way', { size: 22, color: '#ffe2a0', bg: 'rgba(40,28,0,.7)' }); this.polL.visible = false; s.add(this.polL);
     this.orbitGroup = new THREE.Group(); s.add(this.orbitGroup);
     try { this.earthMat.map = await landTexture(Math.min(this.renderer.capabilities.maxTextureSize, 4096)); this.earthMat.color.set(0xffffff); this.earthMat.needsUpdate = true; } catch (e) { console.warn(e); }
   }
@@ -80,10 +91,12 @@ export class SpaceView {
     for (const c of [...this.orbitGroup.children]) { this.orbitGroup.remove(c); c.geometry.dispose(); }
     this.orbitGroup.add(line(orbitPoints('Earth', ms - 182 * day, 366, 200).map(p => cv(p).multiplyScalar(AU)), 0x6fa8ff, 0.45));
     this.orbitGroup.add(line(orbitPoints('Venus', ms - 112 * day, 225, 160).map(p => cv(p).multiplyScalar(AU)), 0xffd98a, 0.45));
+    const ep = orbitPoints('Earth', ms, 366, 4); this.seasonPts = ep.slice(1, 4).map(p => cv(p).multiplyScalar(AU));
     this.moonOrbit = orbitPoints('Moon', ms - 14 * day, 27.4, 120).map(p => cv(p).multiplyScalar(MOON_D / MOON_MEAN));
   }
 
   update(ms, sp, bodies) {
+    this.last = [ms, sp, bodies];
     this._orbits(ms);
     const E = cv(sp.earth).multiplyScalar(AU), V = cv(sp.venus).multiplyScalar(AU);
     const Mrel = cv(sp.moon).multiplyScalar(MOON_D / MOON_MEAN);
@@ -102,7 +115,7 @@ export class SpaceView {
     this.you.quaternion.copy(this.spin.quaternion.clone().invert().multiply(qWorld));
     this.V = V; this.youW = E.clone().add(upW.clone().multiplyScalar(EARTH_R * 1.01)); this.upW = upW; this.E = E;
 
-    for (const c of [...this.dyn.children]) { this.dyn.remove(c); c.traverse?.(o => { o.geometry?.dispose(); if (o.material?.map) o.material.map.dispose(); o.material?.dispose(); }); }
+    for (const c of [...this.dyn.children]) { this.dyn.remove(c); c.traverse?.(o => { o.geometry?.dispose(); if (o.material?.map && !o.userData.sharedMap) o.material.map.dispose(); o.material?.dispose(); }); }
     // the Moon's orbit around Earth
     this.dyn.add(line(this.moonOrbit.map(p => p.clone().add(E)), 0xcfd6e6, 0.35));
     // your lines of sight to the Moon, Venus and the Sun: solid if above your horizon, dashed if hidden by Earth
@@ -113,15 +126,25 @@ export class SpaceView {
       this.dyn.add(line([this.youW, end], color, up ? 0.95 : 0.35, !up));
     };
     sight(this.moon.position, 0xffffff, 'Moon'); sight(V, 0xffe08a, 'Venus'); sight(new THREE.Vector3(), 0xffb238, 'Sun');
-    // towards the North Star: it is so far away that every point on Earth sees it in the same direction
-    const P = cv(sp.polaris).normalize();
-    const base = E.clone().add(cv(sp.pole).normalize().multiplyScalar(EARTH_R * 1.5));
-    this.dyn.add(line([base, base.clone().add(P.clone().multiplyScalar(1.0))], 0xffd77a, 0.9, true));
-    const pl = sl('to the North Star', { size: 20, color: '#ffe2a0', bg: 'rgba(40,28,0,.6)' }); pl.position.copy(base.clone().add(P.clone().multiplyScalar(1.1))); this.dyn.add(pl); this.closeOnly.length = 1; this.closeOnly.push(pl);
+    // The North Star (Polaris) is 433 light-years away – far too far to draw – so we show its real DIRECTION.
+    // That direction is the same from every place on Earth and from every point of Earth's orbit, and
+    // Earth's axis points along it (within 0.7°), which is why Polaris never moves in your sky.
+    const P = cv(sp.polaris).normalize(), pole = cv(sp.pole).normalize();
+    const base = E.clone().add(pole.clone().multiplyScalar(EARTH_R * 1.05));
+    const tip = base.clone().add(P.clone().multiplyScalar(this.mode === 'close' ? 0.7 : 2.6));
+    this.dyn.add(line([base, tip], 0xffd77a, 0.95, true));
+    this.polStar.position.copy(tip); this.polStar.visible = true; this.polStar.scale.setScalar(this.mode === 'close' ? 0.28 : 0.6);
+    this.polL.position.copy(tip).add(new THREE.Vector3(0, this.mode === 'close' ? 0.1 : 0.22, 0)); this.polL.visible = true;
+    // the same arrow at three other seasons: Earth's axis keeps pointing at Polaris all year round
+    for (const p of this.seasonPts || []) {
+      this.dyn.add(line([p, p.clone().add(P.clone().multiplyScalar(1.4))], 0xffd77a, 0.4, true));
+      const sp2 = this.polStar.clone(); sp2.material = this.polStar.material.clone(); sp2.material.opacity = 0.55; sp2.userData.sharedMap = true; sp2.scale.multiplyScalar(0.6);
+      sp2.position.copy(p.clone().add(P.clone().multiplyScalar(1.4))); this.dyn.add(sp2);
+    }
     this._placeCamera(this.firstDone ? 0 : 1); this.firstDone = true;
   }
   setPlace(lat, lon) { this.lat = lat; this.lon = lon; }
-  setMode(m) { this.mode = m; this._placeCamera(1); }
+  setMode(m) { this.mode = m; if (this.last) this.update(...this.last); this._placeCamera(1); }
 
   _placeCamera(k) {
     if (!this.E) return;
@@ -130,7 +153,7 @@ export class SpaceView {
     if (this.V && side.dot(this.V.clone().sub(E)) > 0) side.negate(); // keep Venus behind the camera's back, not in its face
     if (this.mode === 'wide') {
       target = E.clone().multiplyScalar(0.45);
-      pos = target.clone().add(up.clone().multiplyScalar(this.camera.aspect < 1 ? 12 : 8)).add(side.clone().multiplyScalar(2)).add(toSun.clone().multiplyScalar(-9));
+      pos = target.clone().add(up.clone().multiplyScalar(this.camera.aspect < 1 ? 7 : 4.5)).add(side.clone().multiplyScalar(this.camera.aspect < 1 ? 6 : 4)).add(toSun.clone().multiplyScalar(this.camera.aspect < 1 ? -13 : -11));
     } else if (this.mode === 'close') {
       target = E.clone();
       pos = E.clone().add(toSun.clone().multiplyScalar(1.1)).add(side.clone().multiplyScalar(1.0)).add(up.clone().multiplyScalar(2.4)).sub(E).normalize().multiplyScalar(this.camera.aspect < 1 ? 4.2 : 3.2).add(E);
