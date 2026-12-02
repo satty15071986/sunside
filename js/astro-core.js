@@ -1,0 +1,137 @@
+// Astronomy maths for the Night Sky page. No drawing here, so the tests can check it in Node.
+// Positions come from Astronomy Engine (Don Cross, MIT), which follows the VSOP87 planet and
+// ELP lunar theories and agrees with NASA JPL to about 1 arc-minute.
+// Angles in degrees. Azimuth is clockwise from true north. Altitude includes normal refraction.
+
+const A = () => globalThis.Astronomy;
+const RAD = Math.PI / 180, DEG = 180 / Math.PI;
+
+export const BODIES = [
+  { key: 'Sun', name: 'Sun', kind: 'star', color: '#ffd86b' },
+  { key: 'Moon', name: 'Moon', kind: 'moon', color: '#e8e6df' },
+  { key: 'Mercury', name: 'Mercury', kind: 'planet', color: '#d9cbb3' },
+  { key: 'Venus', name: 'Venus', kind: 'planet', color: '#fff6d8' },
+  { key: 'Mars', name: 'Mars', kind: 'planet', color: '#ff9b6b' },
+  { key: 'Jupiter', name: 'Jupiter', kind: 'planet', color: '#ffe8c4' },
+  { key: 'Saturn', name: 'Saturn', kind: 'planet', color: '#f2dca0' },
+];
+export const POLARIS = { ra: 37.9545, dec: 89.2641, mag: 1.97 }; // J2000, Hipparcos
+
+const obsOf = (lat, lon) => new (A().Observer)(lat, lon, 0);
+const T = ms => A().MakeTime(new Date(ms));
+
+// Where each body is in the sky for someone at lat/lon (topocentric: corrects the Moon's ~1° parallax).
+export function bodiesAt(ms, lat, lon) {
+  const t = T(ms), o = obsOf(lat, lon);
+  return BODIES.map(b => {
+    const eq = A().Equator(b.key, t, o, true, true);
+    const h = A().Horizon(t, o, eq.ra, eq.dec, 'normal');
+    let mag = null, frac = 1;
+    if (b.key === 'Sun') mag = -26.7;
+    else { const il = A().Illumination(b.key, t); mag = il.mag; frac = il.phase_fraction; }
+    return { ...b, az: h.azimuth, alt: h.altitude, distAU: eq.dist, mag, frac };
+  });
+}
+
+// 3x3 matrix taking a J2000 equatorial unit vector to horizontal (x north, y west, z up).
+export function eqjToHor(ms, lat, lon) {
+  return A().Rotation_EQJ_HOR(T(ms), obsOf(lat, lon)).rot;
+}
+// J2000 RA/Dec (degrees) -> {az, alt} using a matrix from eqjToHor, with refraction.
+export function raDecToHor(rot, raDeg, decDeg) {
+  const r = raDeg * RAD, d = decDeg * RAD, cd = Math.cos(d);
+  const x = cd * Math.cos(r), y = cd * Math.sin(r), z = Math.sin(d);
+  const hx = rot[0][0] * x + rot[1][0] * y + rot[2][0] * z;
+  const hy = rot[0][1] * x + rot[1][1] * y + rot[2][1] * z;
+  const hz = rot[0][2] * x + rot[1][2] * y + rot[2][2] * z;
+  let alt = Math.asin(Math.max(-1, Math.min(1, hz))) * DEG;
+  const az = (Math.atan2(-hy, hx) * DEG + 360) % 360;
+  alt += A().Refraction('normal', alt);
+  return { az, alt };
+}
+// ecliptic (J2000) longitude/latitude -> RA/Dec J2000
+export function eclToRaDec(lonDeg, latDeg) {
+  const e = 23.4392911 * RAD, l = lonDeg * RAD, b = latDeg * RAD;
+  const x = Math.cos(b) * Math.cos(l), y = Math.cos(b) * Math.sin(l), z = Math.sin(b);
+  const ye = y * Math.cos(e) - z * Math.sin(e), ze = y * Math.sin(e) + z * Math.cos(e);
+  return { ra: (Math.atan2(ye, x) * DEG + 360) % 360, dec: Math.asin(ze) * DEG };
+}
+
+const PHASES = [[10, 'New Moon'], [80, 'Waxing crescent'], [100, 'First quarter'], [170, 'Waxing gibbous'], [190, 'Full Moon'], [260, 'Waning gibbous'], [280, 'Last quarter'], [350, 'Waning crescent'], [361, 'New Moon']];
+export function moonInfo(ms) {
+  const t = T(ms), ph = A().MoonPhase(t), il = A().Illumination('Moon', t);
+  const name = PHASES.find(p => ph < p[0])[1];
+  const next = q => A().SearchMoonPhase(q, t, 40).date.getTime();
+  return { phase: ph, name, frac: il.phase_fraction, age: ph / 360 * 29.530589, waxing: ph < 180, nextFull: next(180), nextNew: next(0), nextFirst: next(90), nextLast: next(270) };
+}
+
+// Which way the lit edge of the Moon points, as you face it: 0 = top, 90 = right, 180 = bottom, 270 = left.
+export function moonLitAngle(moon, sun) {
+  const v = (az, alt) => [Math.cos(alt * RAD) * Math.sin(az * RAD), Math.sin(alt * RAD), -Math.cos(alt * RAD) * Math.cos(az * RAD)]; // E, Up, S
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const m = v(moon.az, moon.alt), s = v(sun.az, sun.alt), z = [0, 1, 0];
+  const p = s.map((x, i) => x - dot(s, m) * m[i]);
+  const u = z.map((x, i) => x - dot(z, m) * m[i]);
+  const r = cross(m, u);
+  return (Math.atan2(dot(p, r), dot(p, u)) * DEG + 360) % 360;
+}
+
+export function venusInfo(ms) {
+  const e = A().Elongation('Venus', T(ms));
+  return { elong: e.elongation, side: e.visibility }; // 'morning' | 'evening'
+}
+
+// Next rise and set after `ms` (and the ones just before), for any body.
+export function riseSet(key, ms, lat, lon) {
+  const o = obsOf(lat, lon), t = T(ms), back = T(ms - 86400000);
+  const f = (dir, from) => A().SearchRiseSet(key, o, dir, from, 1.05)?.date.getTime() ?? null;
+  const rise = f(+1, t), set = f(-1, t);
+  return { rise, set, prevRise: f(+1, back), prevSet: f(-1, back) };
+}
+// When the Sun next crosses a given altitude (e.g. -12° = dark enough for most stars).
+export function sunCross(ms, lat, lon, dir, alt) {
+  return A().SearchAltitude('Sun', obsOf(lat, lon), dir, T(ms), 1.05, alt)?.date.getTime() ?? null;
+}
+
+// ---------- Space view: everything in the J2000 ecliptic frame, in AU ----------
+export function spaceAt(ms, lat, lon) {
+  const t = T(ms), toEcl = A().Rotation_EQJ_ECL();
+  const ecl = v => { const r = A().RotateVector(toEcl, v); return [r.x, r.y, r.z]; };
+  const unit = a => { const n = Math.hypot(...a); return a.map(x => x / n); };
+  const earth = ecl(A().HelioVector('Earth', t));
+  const venus = ecl(A().HelioVector('Venus', t));
+  const moon = ecl(A().GeoMoon(t));
+  // Earth's orientation: where three places on Earth point in space right now (includes precession).
+  const ov = (la, lo) => unit(ecl(A().ObserverVector(t, obsOf(la, lo), false)));
+  const lon0 = ov(0, 0), lon90 = ov(0, 90), pole = ov(90, 0);
+  const you = ov(lat, lon);
+  const pr = POLARIS.ra * RAD, pd = POLARIS.dec * RAD;
+  const polaris = ecl(new (A().Vector)(Math.cos(pd) * Math.cos(pr), Math.cos(pd) * Math.sin(pr), Math.sin(pd), t));
+  return { earth, venus, moon, lon0, lon90, pole, you, polaris };
+}
+export function orbitPoints(key, ms, days, n) {
+  const toEcl = A().Rotation_EQJ_ECL(), pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = T(ms + (i / n) * days * 86400000);
+    const v = key === 'Moon' ? A().GeoMoon(t) : A().HelioVector(key, t);
+    const r = A().RotateVector(toEcl, v); pts.push([r.x, r.y, r.z]);
+  }
+  return pts;
+}
+
+// ---------- words ----------
+const DIRS = ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'];
+export const dirWord = az => DIRS[Math.round(az / 45) % 8];
+export const dirShort = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(az / 45) % 8];
+export function heightWord(alt) {
+  if (alt < 0) return 'below the horizon';
+  const f = alt / 10; // a fist held at arm's length covers about 10°
+  if (alt < 4) return 'just on the horizon';
+  if (alt > 80) return 'almost straight overhead';
+  return `${Math.round(alt)}° up (about ${f < 1.5 ? 'one fist' : Math.round(f) + ' fists'} above the horizon)`;
+}
+export function litWord(angle) {
+  const n = ['top', 'upper right', 'right', 'lower right', 'bottom', 'lower left', 'left', 'upper left'];
+  return n[Math.round(angle / 45) % 8];
+}

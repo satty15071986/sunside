@@ -1,0 +1,33 @@
+/* Night Sky page – extends style.css */
+.stage.night{background:#03060d}
+.brand.back{pointer-events:auto;text-decoration:none}
+.crumb{font-size:14px;font-weight:700;color:var(--mute);text-decoration:none;margin-bottom:2px}
+.place-box{flex:1;min-height:46px;display:flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--field);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.latlon summary{font-size:13px;color:var(--mute);cursor:pointer;padding:6px 0;min-height:30px}
+.latlon .grid2{margin:6px 0}
+.mini{min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--field);font-weight:800;cursor:pointer}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.steps button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--field);font-weight:700;font-size:14px;cursor:pointer;padding:0 4px}
+.steps .now[aria-pressed=true]{background:#2f8fd8;border-color:#2f8fd8;color:#fff}
+.play-row{display:flex;gap:8px;align-items:center}
+.play-row select{flex:1;min-height:48px}
+.moon-card{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center;background:linear-gradient(135deg,#0b1d33,#1b2f52);color:#fff;border:0}
+.moon-card svg{width:96px;height:96px}
+.moon-card h2{margin:0 0 2px;font-size:20px}
+.moon-card p{margin:2px 0;color:#d6e2f3;font-size:14px}
+.moon-card .pill{display:inline-block;background:rgba(255,255,255,.13);border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;margin:6px 6px 0 0}
+.look{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.look button{width:100%;text-align:left;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);background:var(--field);border-radius:14px;padding:10px 12px;cursor:pointer;min-height:56px}
+.look .dot{width:26px;height:26px;border-radius:50%;justify-self:center;box-shadow:0 0 10px rgba(255,255,255,.25)}
+.look b{display:block;font-size:15px}
+.look small{display:block;color:var(--mute);font-size:13px;line-height:1.35}
+.look .st{font-size:12px;font-weight:800;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.st.up{background:#1f9d55;color:#fff}.st.down{background:light-dark(#e3e8ef,#24324a);color:var(--mute)}.st.day{background:#ffb238;color:#3a2200}.st.glare{background:#e5484d;color:#fff}
+.hint{margin:-6px 0 12px}
+.sky-q{margin-top:14px}
+.zoom{position:absolute;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;z-index:500}
+.zoom button{width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(5,12,24,.7);color:#fff;font-size:22px;font-weight:700;cursor:pointer}
+.astro .caption{right:68px}
+.space-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px}
+.space-facts dt{color:var(--mute)}.space-facts dd{margin:0;font-weight:600}
+@media (max-width:900px){.astro .stage{height:56dvh}.astro .caption{right:62px}}

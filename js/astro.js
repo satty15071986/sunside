@@ -1,0 +1,274 @@
+// Night Sky page: wires the time/place controls, the sky and space views and the panel.
+import * as THREE from 'three';
+import { SkyView } from './astrosky.js';
+import { SpaceView } from './astrospace.js';
+import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, POLARIS } from './astro-core.js';
+import { zonedToUtc } from './trip.js';
+import { VERSION } from './version.js';
+
+const $ = id => document.getElementById(id);
+$('ver').textContent = VERSION;
+const RAD = Math.PI / 180;
+const DEF = { lat: 22.5726, lon: 88.3639, name: 'Kolkata' };
+let saved = null; try { saved = JSON.parse(localStorage.getItem('sunside-sky') || 'null'); } catch { /* ignore */ }
+const st = { ...(saved || DEF), ms: Date.now(), live: true, view: 'sky', playing: false, lim: +(saved?.lim || 2.8) };
+$('skyQ').value = String(st.lim);
+const tzOf = () => { try { return tzlookup(st.lat, st.lon); } catch { return Intl.DateTimeFormat().resolvedOptions().timeZone; } };
+let tz = tzOf();
+const fmt = (ms, o) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, ...o }).format(new Date(ms));
+const dayNum = ms => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))) / 86400000;
+const hm = ms => {
+  if (ms == null) return '—';
+  const t = fmt(ms, { hour: 'numeric', minute: '2-digit' }), d = Math.round(dayNum(ms) - dayNum(st.ms));
+  return d === 0 ? t : d === 1 ? t + ' tomorrow' : d === -1 ? t + ' yesterday' : t + ' ' + fmt(ms, { weekday: 'short' });
+};
+const dayHm = ms => ms == null ? '—' : fmt(ms, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+const sky = new SkyView($('sky'));
+let space = null;
+const skyData = await (await fetch('data/sky.json')).json();
+sky.setData(skyData); sky.setLimit(st.lim); sky.setLines(true);
+
+// ---------------- place ----------------
+function setPlace(p) {
+  Object.assign(st, p); tz = tzOf();
+  $('placeName').textContent = `${st.name} · ${Math.abs(st.lat).toFixed(2)}°${st.lat >= 0 ? 'N' : 'S'}, ${Math.abs(st.lon).toFixed(2)}°${st.lon >= 0 ? 'E' : 'W'}`;
+  $('latInput').value = st.lat.toFixed(4); $('lonInput').value = st.lon.toFixed(4);
+  try { localStorage.setItem('sunside-sky', JSON.stringify({ lat: st.lat, lon: st.lon, name: st.name, lim: st.lim })); } catch { /* ignore */ }
+  cache.key = null; render(true);
+}
+$('locBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) return caption('Location is not available on this device.');
+  caption('Finding where you are…');
+  navigator.geolocation.getCurrentPosition(async p => {
+    const lat = p.coords.latitude, lon = p.coords.longitude; let name = 'My location';
+    setPlace({ lat, lon, name });
+    try { const r = await (await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&lang=en`)).json(); const pr = r.features?.[0]?.properties; if (pr) { name = pr.name || pr.district || pr.city || name; if (pr.city && pr.city !== name) name += ', ' + pr.city; setPlace({ lat, lon, name }); } } catch { /* keep generic name */ }
+    hideCaption();
+  }, () => caption('Could not get your location. Type latitude and longitude instead.'), { enableHighAccuracy: false, timeout: 12000 });
+});
+$('llBtn').addEventListener('click', () => {
+  const lat = +$('latInput').value, lon = +$('lonInput').value;
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return caption('Latitude must be −90…90 and longitude −180…180.');
+  setPlace({ lat, lon, name: 'Custom place' });
+});
+
+// ---------------- time ----------------
+function syncInputs() {
+  if (document.activeElement === $('dateInput') || document.activeElement === $('timeInput')) return;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(st.ms)).map(x => [x.type, x.value]));
+  $('dateInput').value = `${p.year}-${p.month}-${p.day}`; $('timeInput').value = `${p.hour}:${p.minute}`;
+}
+function fromInputs() {
+  const d = $('dateInput').value, t = $('timeInput').value; if (!d || !t) return;
+  const [y, mo, da] = d.split('-').map(Number), [h, mi] = t.split(':').map(Number);
+  setLive(false); st.ms = zonedToUtc(y, mo, da, h, mi, tz); render(true);
+}
+$('dateInput').addEventListener('change', fromInputs); $('timeInput').addEventListener('change', fromInputs);
+function setLive(on) { st.live = on; $('nowBtn').setAttribute('aria-pressed', String(on)); }
+$('nowBtn').addEventListener('click', () => { stop(); setLive(true); st.ms = Date.now(); render(true); });
+document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => { setLive(false); st.ms += +b.dataset.step * 60000; render(true); }));
+setInterval(() => { if (st.live && !st.playing) { st.ms = Date.now(); render(false); } }, 15000);
+
+let last = 0;
+function playLoop(t) {
+  if (!st.playing) return;
+  if (last) st.ms += (t - last) / 1000 * +$('speedSel').value * 3600000;
+  last = t; render(false); requestAnimationFrame(playLoop);
+}
+function stop() { st.playing = false; $('playLabel').textContent = 'Play the night'; $('playIcon').setAttribute('d', 'M8 5v14l11-7z'); }
+$('playBtn').addEventListener('click', () => {
+  if (st.playing) return stop();
+  setLive(false); st.playing = true; last = 0;
+  $('playLabel').textContent = 'Pause'; $('playIcon').setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z');
+  requestAnimationFrame(playLoop);
+});
+
+// ---------------- views ----------------
+function setView(v) {
+  st.view = v;
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
+  $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; $('spaceNote').hidden = v !== 'space';
+  document.querySelectorAll('.sk').forEach(e => { e.hidden = v !== 'sky'; });
+  document.querySelectorAll('.sp').forEach(e => { e.hidden = v !== 'space'; });
+  if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); }
+  if (v === 'space') { space.resize(); } else sky.resize();
+  if (v !== 'sky' && sky.compass) setCompass(false);
+  hideCaption(); render(true);
+}
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+function setSpaceMode(m, fromUser) {
+  $('wideBtn').setAttribute('aria-pressed', String(m === 'wide')); $('closeBtn').setAttribute('aria-pressed', String(m === 'close'));
+  if (!fromUser) space.setMode(m);
+}
+$('wideBtn').addEventListener('click', () => setSpaceMode('wide'));
+$('closeBtn').addEventListener('click', () => setSpaceMode('close'));
+$('linesBtn').addEventListener('click', () => { const on = $('linesBtn').getAttribute('aria-pressed') !== 'true'; $('linesBtn').setAttribute('aria-pressed', String(on)); sky.setLines(on); });
+$('zoomIn').addEventListener('click', () => sky.zoom(0.8)); $('zoomOut').addEventListener('click', () => sky.zoom(1.25));
+$('skyQ').addEventListener('change', () => { st.lim = +$('skyQ').value; sky.setLimit(st.lim); setPlace({}); });
+
+// ---------------- compass ("point phone") ----------------
+const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), zee = new THREE.Vector3(0, 0, 1);
+let gotOrient = false;
+function onOrient(e) {
+  let alpha = e.alpha;
+  if (typeof e.webkitCompassHeading === 'number') alpha = 360 - e.webkitCompassHeading;
+  else if (e.type === 'deviceorientation' && !e.absolute) return;
+  if (alpha == null || e.beta == null) return;
+  gotOrient = true;
+  const orient = (screen.orientation?.angle ?? window.orientation ?? 0) * RAD;
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(e.beta * RAD, alpha * RAD, -e.gamma * RAD, 'YXZ'));
+  q.multiply(q1).multiply(new THREE.Quaternion().setFromAxisAngle(zee, -orient));
+  sky.setOrientationQuat(q);
+}
+const evName = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+async function setCompass(on) {
+  if (on) {
+    try { if (typeof DeviceOrientationEvent?.requestPermission === 'function' && await DeviceOrientationEvent.requestPermission() !== 'granted') return caption('Compass permission was not given.'); } catch { /* not iOS */ }
+    gotOrient = false; window.addEventListener(evName, onOrient, true);
+    sky.setCompass(true); sky.fov = 70; sky.resize();
+    caption('<b>Point your phone at the sky</b>Hold it up like a camera. If directions look off, wave the phone in a figure-of-eight to calibrate the compass, and keep away from metal railings.');
+    setTimeout(() => { if (sky.compass && !gotOrient) { setCompass(false); caption('This device did not send compass readings, so "Point phone" cannot work here. Drag the sky with your finger instead.'); } }, 2500);
+  } else {
+    window.removeEventListener(evName, onOrient, true);
+    if (sky.compass) { const v = sky.view(); sky.az = v.az; sky.alt = Math.max(-10, Math.min(90, v.alt)); }
+    sky.setCompass(false);
+  }
+  $('compassBtn').setAttribute('aria-pressed', String(on));
+}
+$('compassBtn').addEventListener('click', () => setCompass($('compassBtn').getAttribute('aria-pressed') !== 'true'));
+
+// ---------------- caption ----------------
+function caption(html) { const c = $('caption'); c.innerHTML = html + '<button type="button" class="why-btn" id="capX">Close</button>'; c.hidden = false; $('capX').onclick = hideCaption; }
+function hideCaption() { $('caption').hidden = true; }
+
+const FACTS = {
+  Sun: 'Our star. 150 million km away; its light takes about 8⅓ minutes to reach you. Never look at it directly.',
+  Moon: 'About 384,000 km away. Its bright edge always faces the Sun. It rises about 50 minutes later each day.',
+  Mercury: 'The closest planet to the Sun. Always low in twilight, so it is hard to spot.',
+  Venus: 'The brightest thing in the night sky after the Moon. Clouds reflect sunlight, so it shines steadily without twinkling.',
+  Mars: 'The red planet: look for a steady orange-red dot.',
+  Jupiter: 'The biggest planet. Very bright and steady, often mistaken for a star; binoculars show its four big moons.',
+  Saturn: 'A steady pale-yellow dot. A small telescope shows the rings.',
+  Polaris: 'The North Star. It sits almost on the line of Earth\'s axis, so it stays put while every other star circles around it. Its height above the horizon equals your latitude.',
+  Sirius: 'The brightest star in the night sky, in the Great Dog. It twinkles in many colours when low.',
+};
+const nameOfStar = i => skyData.names.find(n => n[0] === i);
+sky.onPick = hit => {
+  if (!hit) return caption('<b>Empty patch of sky</b>Nothing bright enough to see from your sky there. Try “Show every star” in the panel to see fainter stars.');
+  if (hit.body) {
+    const b = hit.body, up = b.alt > 0;
+    let extra = '';
+    if (b.key === 'Moon') { const mi = cache.moon; extra = ` ${mi.name}, ${Math.round(mi.frac * 100)}% lit.`; }
+    if (b.key === 'Venus') { const vi = venusInfo(st.ms); extra = ` ${Math.round(b.frac * 100)}% lit (needs binoculars to see the shape). ${vi.side === 'morning' ? 'Morning star now: rises before the Sun.' : 'Evening star now: sets after the Sun.'}`; }
+    caption(`<b>${b.name}${b.kind === 'planet' ? ' (planet)' : ''}</b><span>${dirWord(b.az)} (${Math.round(b.az)}°), ${heightWord(b.alt)}${up ? '' : ' — not visible now'}.${extra}</span><span class="why">${FACTS[b.key] || ''}</span>`);
+  } else {
+    const n = nameOfStar(hit.star), [ra, dec, mag] = skyData.stars[hit.star];
+    const title = n ? `${n[1]} (star in ${skyData.conName[n[2]] || n[2]})` : 'A star';
+    const isPol = Math.abs(ra - POLARIS.ra) < 0.01;
+    caption(`<b>${title}</b><span>${dirWord(hit.hor.az)} (${Math.round(hit.hor.az)}°), ${heightWord(hit.hor.alt)}. Brightness ${mag.toFixed(1)} (smaller = brighter; Venus is −4, the faintest you see in a city ≈ 3).</span><span class="why">${isPol ? FACTS.Polaris : n && FACTS[n[1]] ? FACTS[n[1]] : 'Stars twinkle because their tiny point of light is jiggled by moving air.'}</span>`);
+    void dec;
+  }
+};
+
+// ---------------- panel ----------------
+const cache = { key: null };
+function slowInfo() {
+  const key = `${Math.floor(st.ms / 1800000)}|${st.lat}|${st.lon}`;
+  if (cache.key === key) return cache;
+  cache.key = key;
+  cache.moon = moonInfo(st.ms); cache.venus = venusInfo(st.ms);
+  cache.rs = {}; for (const k of ['Sun', 'Moon', 'Venus', 'Mercury', 'Mars', 'Jupiter', 'Saturn']) cache.rs[k] = riseSet(k, st.ms, st.lat, st.lon);
+  cache.dark = sunCross(st.ms - 86400000 * 0.5, st.lat, st.lon, -1, -12);
+  return cache;
+}
+function riseSetText(k) {
+  const r = cache.rs[k]; const parts = [];
+  if (r.rise) parts.push(`rises ${hm(r.rise)}`); if (r.set) parts.push(`sets ${hm(r.set)}`);
+  return parts.sort((a, b) => (a.startsWith('rises') ? r.rise : r.set) - (b.startsWith('rises') ? r.rise : r.set)).join(' · ') || (cache.bodies.find(b => b.key === k).alt > 0 ? 'up all day' : 'does not rise today');
+}
+function moonSvg(frac, ang) {
+  const r = 40, k = Math.max(0, Math.min(1, frac)), rx = r * Math.abs(1 - 2 * k);
+  const lit = k < 0.02 ? '' : k > 0.98 ? `<circle r="${r}" fill="#f4f1e6"/>` : `<path d="M0 ${-r} A${r} ${r} 0 0 1 0 ${r} A${rx} ${r} 0 0 ${k > 0.5 ? 1 : 0} 0 ${-r}Z" fill="#f4f1e6"/>`;
+  return `<svg viewBox="-48 -48 96 96" role="img" aria-label="Moon shape as you see it now"><circle r="${r}" fill="#2b3446"/><g transform="rotate(${(ang - 90).toFixed(1)})">${lit}</g></svg>`;
+}
+function status(b) {
+  const sunAlt = cache.bodies[0].alt;
+  if (b.alt <= 0) return ['down', 'Below horizon'];
+  if (b.key === 'Sun') return ['day', 'Up – don’t stare'];
+  if (b.key === 'Moon') return ['up', sunAlt > 0 ? 'Up (day sky)' : 'Visible'];
+  if (b.key !== 'Polaris' && b.key !== 'star') {
+    const el = b.key === 'Venus' ? cache.venus.elong : null;
+    if (el != null && el < 10) return ['glare', 'Lost in glare'];
+  }
+  if (sunAlt > -3) return ['day', 'Sky too bright'];
+  if (b.mag > sky.eye + 0.3) return ['down', 'Too faint here'];
+  return ['up', 'Visible'];
+}
+function row(b, title, sub, color) {
+  const [cls, txt] = status(b);
+  return `<li><button type="button" data-az="${b.az.toFixed(2)}" data-alt="${b.alt.toFixed(2)}"><span class="dot" style="background:${color}"></span><span><b>${title}</b><small>${sub}</small></span><span class="st ${cls}">${txt}</span></button></li>`;
+}
+function panel() {
+  slowInfo();
+  const B = Object.fromEntries(cache.bodies.map(b => [b.key, b]));
+  const mi = cache.moon, sun = B.Sun, moon = B.Moon, ven = B.Venus;
+  const ang = moonLitAngle(moon, sun);
+  $('moonCard').innerHTML = `${moonSvg(mi.frac, ang)}<div><h2>${mi.name}</h2>
+    <p>${Math.round(mi.frac * 100)}% lit · ${mi.age.toFixed(1)} days since New Moon</p>
+    <p>${moon.alt > 0 ? `Now in the ${dirWord(moon.az).toLowerCase()}, ${Math.round(moon.alt)}° up. Bright edge on the <b>${litWord(ang)}</b> — that side faces the Sun.` : `Below the horizon now. ${riseSetText('Moon')}.`}</p>
+    <span class="pill">Full: ${dayHm(mi.nextFull)}</span><span class="pill">New: ${dayHm(mi.nextNew)}</span></div>`;
+  const pol = raDecToHor(cache.rot, POLARIS.ra, POLARIS.dec);
+  const polB = { key: 'Polaris', az: pol.az, alt: pol.alt, mag: POLARIS.mag };
+  const vi = cache.venus;
+  $('lookList').innerHTML = [
+    row(sun, 'Sun', `${dirWord(sun.az)} (${Math.round(sun.az)}°), ${heightWord(sun.alt)} · ${riseSetText('Sun')}`, '#ffc94a'),
+    row(moon, 'Moon', `${dirWord(moon.az)} (${Math.round(moon.az)}°), ${heightWord(moon.alt)} · ${riseSetText('Moon')}`, '#e9e5da'),
+    row(ven, 'Venus', `${dirWord(ven.az)} (${Math.round(ven.az)}°), ${heightWord(ven.alt)} · ${riseSetText('Venus')} · ${vi.side === 'morning' ? 'morning star (look east before sunrise)' : 'evening star (look west after sunset)'}, ${Math.round(vi.elong)}° from the Sun`, '#fff3c8'),
+    row(polB, 'North Star (Polaris)', pol.alt > 0 ? `Due north, ${heightWord(pol.alt)}. Stays in the same spot all night, every night.` : 'Never visible from the southern half of Earth.', '#ffd77a'),
+  ].join('') + `<li><button type="button" data-space="1"><span class="dot" style="background:radial-gradient(circle at 35% 35%,#7fc3ff,#1a5a9a)"></span><span><b>Earth</b><small>You are standing on it. Open Space view to see where you are on it right now and which way it is turned.</small></span><span class="st up">Space view</span></button></li>`;
+  // other bright things up now
+  const items = [];
+  for (const k of ['Mercury', 'Mars', 'Jupiter', 'Saturn']) { const b = B[k]; if (b.alt > 0) items.push({ b, title: `${k} (planet)`, sub: `${dirWord(b.az)}, ${heightWord(b.alt)} · steady light · ${riseSetText(k)}`, color: b.color, mag: b.mag }); }
+  for (const [i, name, c] of skyData.names) {
+    const s = skyData.stars[i]; if (s[2] > 1.6 || name === 'Polaris') continue;
+    const h = raDecToHor(cache.rot, s[0], s[1]); if (h.alt < 3) continue;
+    items.push({ b: { key: 'star', az: h.az, alt: h.alt, mag: s[2] }, title: `${name} (star)`, sub: `${dirWord(h.az)}, ${heightWord(h.alt)} · in ${skyData.conName[c] || c}`, color: '#cfe0ff', mag: s[2] });
+  }
+  items.sort((a, b) => a.mag - b.mag);
+  $('brightList').innerHTML = items.slice(0, 8).map(x => row(x.b, x.title, x.sub, x.color)).join('') || '<li class="small">Nothing bright above the horizon right now.</li>';
+  // space facts
+  const sp = cache.space || spaceAt(st.ms, st.lat, st.lon);
+  const dE = Math.hypot(...sp.earth), dM = Math.hypot(...sp.moon) * 149597870.7;
+  const dV = Math.hypot(sp.venus[0] - sp.earth[0], sp.venus[1] - sp.earth[1], sp.venus[2] - sp.earth[2]);
+  $('spaceCard').innerHTML = `<h2>In space right now</h2><dl class="space-facts">
+    <dt>Earth → Sun</dt><dd>${(dE * 149.5978707).toFixed(1)} million km (${dE.toFixed(3)} AU). Light takes ${(dE * 499.005 / 60).toFixed(1)} min.</dd>
+    <dt>Earth → Moon</dt><dd>${Math.round(dM).toLocaleString('en-IN')} km (centre to centre)</dd>
+    <dt>Earth → Venus</dt><dd>${(dV * 149.5978707).toFixed(0)} million km · on the ${vi.side === 'morning' ? 'morning (west)' : 'evening (east)'} side of the Sun</dd>
+    <dt>Your sky</dt><dd>${sun.alt > 0 ? 'Daytime: your side of Earth faces the Sun.' : sun.alt > -12 ? 'Twilight: the Sun is just below your horizon.' : `Night: Earth is between you and the Sun. Dark enough for stars from about ${hm(cache.dark)}.`}</dd></dl>`;
+}
+for (const id of ['lookList', 'brightList']) $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.space) { setView('space'); return; }
+  if (st.view !== 'sky') setView('sky');
+  if (sky.compass) setCompass(false);
+  sky.lookAt(+b.dataset.az, +b.dataset.alt);
+  document.querySelector('.stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+let lastPanel = 0;
+function render(force) {
+  const bodies = bodiesAt(st.ms, st.lat, st.lon), rot = eqjToHor(st.ms, st.lat, st.lon);
+  cache.bodies = bodies; cache.rot = rot; sky.sunAlt = bodies[0].alt; sky._applyLimit();
+  if (st.view === 'sky') sky.update(st.ms, st.lat, st.lon, bodies, rot);
+  else if (space) { cache.space = spaceAt(st.ms, st.lat, st.lon); space.setPlace(st.lat, st.lon); space.update(st.ms, cache.space, bodies); }
+  syncInputs();
+  $('timeNote').textContent = `${fmt(st.ms, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })} (${tz})${st.live ? ' · live' : ''}`;
+  const now = performance.now();
+  if (force || now - lastPanel > 500) { lastPanel = now; cache.space = cache.space && st.view === 'space' ? cache.space : spaceAt(st.ms, st.lat, st.lon); panel(); }
+}
+
+setPlace({});
+setView('sky');
+// start by facing the Moon if it is up, else Venus, else south
+{ const b = cache.bodies; const m = b[1], v = b[3]; const t = m.alt > 5 ? m : v.alt > 5 && b[0].alt < 0 ? v : { az: 180, alt: 35 }; sky.az = t.az; sky.alt = Math.min(60, Math.max(20, t.alt)); }

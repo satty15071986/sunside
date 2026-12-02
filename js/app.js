@@ -6,7 +6,7 @@ import { explain } from './explain.js';
 import { OLA_MAPS_KEY } from './config.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
-const VERSION = 'v1.3.0 (car + sky + space)';
+import { VERSION } from './version.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;

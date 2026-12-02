@@ -12,6 +12,7 @@
   "dependencies": {
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
+    "astronomy-engine": "^2.1.19",
     "d3-array": "^3.2.5",
     "d3-geo": "^3.1.2",
     "leaflet": "^1.9.4",
@@ -23,6 +24,7 @@
   },
   "type": "module",
   "devDependencies": {
-    "@capacitor/cli": "^7.6.11"
+    "@capacitor/cli": "^7.6.11",
+    "d3-celestial": "^0.7.35"
   }
 }

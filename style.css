@@ -154,3 +154,5 @@ td:first-child{white-space:nowrap}
 .update-bar{position:fixed;left:0;right:0;top:0;z-index:3000;background:#ff7a1a;color:#fff;text-align:center;font-weight:800;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;text-decoration:none}
 .space-note{position:absolute;left:12px;top:calc(56px + env(safe-area-inset-top));z-index:500;max-width:min(320px,60%);font-size:12px;line-height:1.35;color:#c9d6ea;background:rgba(5,12,24,.6);padding:6px 9px;border-radius:10px}
 @media (max-width:900px){.space-note{top:auto;bottom:auto;top:calc(96px + env(safe-area-inset-top));font-size:11px}}
+.sky-link{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;text-decoration:none;background:linear-gradient(135deg,#0b1d33,#22406e);color:#fff;border-radius:14px;padding:10px 14px;margin:-4px 0 4px;font-size:22px}
+.sky-link b{display:block;font-size:15px}.sky-link small{display:block;font-size:13px;color:#c9daf0}
