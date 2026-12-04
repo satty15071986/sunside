@@ -42,15 +42,19 @@ function pad(n) { return String(n).padStart(2, '0'); }
 })();
 try {
   const saved = JSON.parse(localStorage.getItem('sunside') || 'null');
-  if (saved?.from && saved?.to) { setPlace('from', saved.from); setPlace('to', saved.to); if (saved.pace) $('paceInput').value = saved.pace; }
+  if (saved?.from && saved?.to) { setPlace('from', saved.from); setPlace('to', saved.to); if (saved.pace) $('paceInput').value = saved.pace; if (saved.tripH != null) $('tripH').value = saved.tripH; if (saved.tripM != null) $('tripM').value = saved.tripM; syncPaceUI(); }
 } catch { /* storage unavailable */ }
 
 function setPlace(key, p) { state[key] = p; $(key + 'Input').value = p ? p.name : ''; }
+// the typed trip time belongs to one route: drop it when the user picks a different place
+function clearTripTime() { $('tripH').value = ''; $('tripM').value = ''; syncPaceUI(); }
+function tripMinutes() { const h = +$('tripH').value || 0, m = +$('tripM').value || 0; return h * 60 + m; }
+function syncPaceUI() { $('paceInput').disabled = tripMinutes() > 0; }
 
 $('samples').innerHTML = SAMPLES.map((s, i) => `<button type="button" data-i="${i}">${esc(s.label)}</button>`).join('');
 $('samples').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  const s = SAMPLES[+b.dataset.i]; setPlace('from', s.from); setPlace('to', s.to); run();
+  const s = SAMPLES[+b.dataset.i]; setPlace('from', s.from); setPlace('to', s.to); clearTripTime(); run();
 });
 $('swapBtn').addEventListener('click', () => { const f = state.from, t = state.to; setPlace('from', t); setPlace('to', f); });
 
@@ -109,6 +113,7 @@ function setupSearch(key) {
     list.hidden = !items.length;
   };
   input.addEventListener('input', () => {
+    clearTripTime();
     state[key] = null; clearTimeout(timer);
     const q = input.value.trim(); if (q.length < 2) { items = []; close(); return; }
     timer = setTimeout(async () => {
@@ -137,7 +142,7 @@ setupSearch('from'); setupSearch('to');
 $('locBtn').addEventListener('click', () => {
   if (!navigator.geolocation) return showStatus('Location is not available on this device.', true);
   showStatus('Finding where you are…');
-  navigator.geolocation.getCurrentPosition(p => { setPlace('from', { name: 'My location', lat: p.coords.latitude, lon: p.coords.longitude, cc: '' }); hideStatus(); },
+  navigator.geolocation.getCurrentPosition(p => { setPlace('from', { name: 'My location', lat: p.coords.latitude, lon: p.coords.longitude, cc: '' }); clearTripTime(); hideStatus(); },
     () => showStatus('Could not get your location. Type the start place instead.', true), { enableHighAccuracy: false, timeout: 12000 });
 });
 
@@ -188,7 +193,7 @@ async function run() {
     const from = await resolve('from'), to = await resolve('to');
     const key = `${from.lat},${from.lon}|${to.lat},${to.lon}`;
     if (key !== routeKey || !state.route) { state.route = await getRoute(from, to); routeKey = key; state.newRoute = true; }
-    try { localStorage.setItem('sunside', JSON.stringify({ from, to, pace: $('paceInput').value })); } catch { /* ignore */ }
+    try { localStorage.setItem('sunside', JSON.stringify({ from, to, pace: $('paceInput').value, tripH: $('tripH').value, tripM: $('tripM').value })); } catch { /* ignore */ }
     hideStatus(); compute();
   } catch (err) {
     showStatus(err.name === 'AbortError' ? 'The route server took too long. Check your internet and try again.' : (err.message || 'Something went wrong.'), true);
@@ -196,7 +201,8 @@ async function run() {
 }
 
 // recompute instantly when time or speed changes (no new route needed)
-['dateInput', 'timeInput', 'paceInput'].forEach(id => $(id).addEventListener('change', () => { if (state.route && state.res) compute(); }));
+['dateInput', 'timeInput', 'paceInput', 'tripH', 'tripM'].forEach(id => $(id).addEventListener('change', () => { syncPaceUI(); if (state.route && state.res) compute(); }));
+['tripH', 'tripM'].forEach(id => $(id).addEventListener('input', syncPaceUI));
 
 // ---------- analysis ----------
 function compute() {
@@ -207,7 +213,10 @@ function compute() {
   const [h, mi] = $('timeInput').value.split(':').map(Number);
   if (!y || isNaN(h)) return showStatus('Pick a date and a start time.', true);
   const depart = zonedToUtc(y, mo, d, h, mi, tz);
-  const pace = +$('paceInput').value;
+  // pace = how much slower than the free map. A typed trip time (e.g. from Google Maps) wins over Road speed.
+  const tripMin = tripMinutes();
+  const pace = tripMin > 0 && route.duration > 0 ? tripMin * 60 / route.duration : +$('paceInput').value;
+  state.usingTripTime = tripMin > 0;
   let durations = route.durations;
   if (!durations) { // spread total time by distance if per-segment times are missing
     const tmp = buildTrack(route.coords, null, 1); durations = [];
@@ -251,7 +260,7 @@ function render(newRoute) {
     <p>${esc(v.note)}${v.side ? ` That's the ${sideWord(v.side)}.` : ''}</p>
     <div class="meta">
       <span class="pill">${fmtDay(first.ms)}, ${fmtTime(first.ms)} → ${fmtTime(last.ms)}${fmtDay(first.ms) !== fmtDay(last.ms) ? ' (' + fmtDay(last.ms) + ')' : ''}</span>
-      <span class="pill">${km(track.totalD)}</span><span class="pill">${fmtDur(track.totalT / 60)} driving</span>
+      <span class="pill">${km(track.totalD)}</span><span class="pill">${fmtDur(track.totalT / 60)} driving${state.usingTripTime ? ' (your time)' : ''}</span>
       <span class="pill">${fmtDur(sunny)} in daylight</span>
     </div>
     ${res.glareMin >= 3 ? `<div class="warn">Low sun ahead for about ${fmtDur(res.glareMin)}, from ${fmtTime(res.firstGlare)}. Expect windscreen glare; keep sunglasses handy.</div>` : ''}`;
@@ -489,7 +498,7 @@ $('pickUse').addEventListener('click', async () => {
     const p = (await r.json()).features?.[0]?.properties;
     if (p) { cc = (p.countrycode || '').toLowerCase(); const near = p.name || p.street || p.district || p.city; if (near) name = `Pin near ${near}${p.city && p.city !== near ? ', ' + p.city : ''}`; }
   } catch { /* keep the coordinates as the name */ }
-  setPlace(pickKey, { name, lat: c.lat, lon: c.lng, cc });
+  setPlace(pickKey, { name, lat: c.lat, lon: c.lng, cc }); clearTripTime();
   btn.disabled = false; $('picker').hidden = true;
 });
 

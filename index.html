@@ -82,6 +82,14 @@
           <option value="1.7">Heavy traffic – 70% slower</option>
         </select>
       </div>
+      <div class="field">
+        <label for="tripH">Trip time from Google Maps (optional)</label>
+        <div class="grid2">
+          <input id="tripH" type="number" inputmode="numeric" min="0" max="99" step="1" placeholder="Hours" aria-label="Trip time hours">
+          <input id="tripM" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="Minutes" aria-label="Trip time minutes">
+        </div>
+        <small class="hint" id="tripHint">Fill this in and SunSide uses your time instead of Road speed. Google knows the traffic; the free map doesn't.</small>
+      </div>
       <button class="go" id="goBtn" type="submit">Show sun side</button>
       <div class="samples"><span>Try:</span><div id="samples"></div></div>
     </form>
