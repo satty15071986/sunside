@@ -69,6 +69,11 @@
         </div>
         <ul class="suggest" id="toList" role="listbox" hidden></ul>
       </div>
+      <div class="file-row">
+        <button type="button" class="file-btn" id="fileBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M12 10v6M9 13l3-3 3 3"/></svg>Use my route file (KML/KMZ/GPX)</button>
+        <input type="file" id="routeFile" hidden>
+        <div class="file-note" id="fileNote" hidden><span id="fileNoteText"></span> <button type="button" class="link-btn" id="fileClear">Remove</button></div>
+      </div>
       <div class="grid2">
         <div class="field"><label for="dateInput">Date</label><input id="dateInput" type="date" required></div>
         <div class="field"><label for="timeInput">Leave at</label><input id="timeInput" type="time" required></div>

@@ -158,3 +158,9 @@ td:first-child{white-space:nowrap}
 @media (max-width:900px){.space-note{top:auto;bottom:auto;top:calc(96px + env(safe-area-inset-top));font-size:11px}}
 .sky-link{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;text-decoration:none;background:linear-gradient(135deg,#0b1d33,#22406e);color:#fff;border-radius:14px;padding:10px 14px;margin:-4px 0 4px;font-size:22px}
 .sky-link b{display:block;font-size:15px}.sky-link small{display:block;font-size:13px;color:#c9daf0}
+
+.file-row{display:flex;flex-direction:column;gap:6px}
+.file-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 12px;border:1px dashed var(--line);border-radius:12px;background:transparent;cursor:pointer;font-size:15px}
+.file-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.file-note{font-size:13px;line-height:1.4;color:var(--mute);padding:8px 10px;border-radius:10px;background:var(--field)}
+.link-btn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px}

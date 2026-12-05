@@ -7,10 +7,12 @@ import { OLA_MAPS_KEY } from './config.js';
 import { buildTrack, analyse, verdict, zonedToUtc, driverOnRight, CLASSES } from './trip.js';
 
 import { VERSION } from './version.js';
+import { readRouteFile, lineLength } from './routefile.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 $('ver').textContent = VERSION;
 
+let routeKey = ''; // which start|end the current state.route belongs to
 const state = window.__state = { from: null, to: null, route: null, res: null, tz: 'UTC', idx: 0, view: 'globe' };
 const SAMPLES = [
   { label: 'Kolkata → Digha', from: { name: 'Kolkata', lat: 22.5726, lon: 88.3639, cc: 'in' }, to: { name: 'Digha', lat: 21.6266, lon: 87.5074, cc: 'in' } },
@@ -43,11 +45,16 @@ function pad(n) { return String(n).padStart(2, '0'); }
 try {
   const saved = JSON.parse(localStorage.getItem('sunside') || 'null');
   if (saved?.from && saved?.to) { setPlace('from', saved.from); setPlace('to', saved.to); if (saved.pace) $('paceInput').value = saved.pace; if (saved.tripH != null) $('tripH').value = saved.tripH; if (saved.tripM != null) $('tripM').value = saved.tripM; syncPaceUI(); }
+  const sf = JSON.parse(localStorage.getItem('sunsideFile') || 'null');
+  if (sf && saved?.from && sf.key === `${saved.from.lat},${saved.from.lon}|${saved.to.lat},${saved.to.lon}`) {
+    state.route = { ...sf.route, durations: null }; state.fileRoute = sf.info; state.newRoute = true;
+    queueMicrotask(() => { routeKey = sf.key; showFileNote(); });
+  }
 } catch { /* storage unavailable */ }
 
 function setPlace(key, p) { state[key] = p; $(key + 'Input').value = p ? p.name : ''; }
 // the typed trip time belongs to one route: drop it when the user picks a different place
-function clearTripTime() { $('tripH').value = ''; $('tripM').value = ''; syncPaceUI(); }
+function clearTripTime() { $('tripH').value = ''; $('tripM').value = ''; syncPaceUI(); dropFileRoute(); }
 function tripMinutes() { const h = +$('tripH').value || 0, m = +$('tripM').value || 0; return h * 60 + m; }
 function syncPaceUI() { $('paceInput').disabled = tripMinutes() > 0; }
 
@@ -56,7 +63,71 @@ $('samples').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const s = SAMPLES[+b.dataset.i]; setPlace('from', s.from); setPlace('to', s.to); clearTripTime(); run();
 });
-$('swapBtn').addEventListener('click', () => { const f = state.from, t = state.to; setPlace('from', t); setPlace('to', f); });
+$('swapBtn').addEventListener('click', () => {
+  const f = state.from, t = state.to; setPlace('from', t); setPlace('to', f);
+  if (state.fileRoute && state.route) { // drive the file's route the other way
+    const r = state.route;
+    state.route = { ...r, coords: [...r.coords].reverse(), durations: r.durations ? [...r.durations].reverse() : null };
+    routeKey = `${state.from.lat},${state.from.lon}|${state.to.lat},${state.to.lon}`; state.newRoute = true;
+    saveFileRoute(); if (state.res) compute();
+  }
+});
+
+// ---------- route from a file (KML / KMZ / GPX) ----------
+function dropFileRoute() {
+  if (!state.fileRoute) return;
+  state.fileRoute = null; routeKey = ''; $('fileNote').hidden = true;
+  try { localStorage.removeItem('sunsideFile'); } catch { /* ignore */ }
+}
+function showFileNote() {
+  const f = state.fileRoute; if (!f) return;
+  const how = f.mode === 'line' ? `following the drawn line exactly (${km(f.dist)})` : `following real roads through its ${f.count} stops`;
+  $('fileNoteText').textContent = `Using your file “${f.title}”: ${how}.${f.mode === 'line' ? ' Add the trip time below for the best timing.' : ''}`;
+  $('fileNote').hidden = false;
+}
+function saveFileRoute() {
+  try {
+    const f = state.fileRoute, r = state.route;
+    const keep = r.coords.length > 4000 ? r.coords.filter((_, i) => i % Math.ceil(r.coords.length / 4000) === 0 || i === r.coords.length - 1) : r.coords;
+    localStorage.setItem('sunsideFile', JSON.stringify({ key: routeKey, info: f, route: { coords: keep.map(c => [+c[0].toFixed(5), +c[1].toFixed(5)]), duration: r.duration, distance: r.distance } }));
+  } catch { /* too big or private mode: just not remembered */ }
+}
+async function routeFromPlan(plan) {
+  if (plan.mode === 'stops') return getRouteVia(plan.stops);
+  // a drawn line has no times: borrow the road router's average speed for the same start and end
+  const coords = plan.coords, dist = lineLength(coords);
+  let duration = dist / (60 / 3.6); // 60 km/h if the router can't help
+  try {
+    const a = coords[0], b = coords[coords.length - 1];
+    const r = await getRouteVia([a, b]);
+    if (r.distance > 0) duration = r.duration * dist / r.distance;
+  } catch { /* keep the estimate */ }
+  return { coords, durations: null, duration, distance: dist };
+}
+async function loadRouteFile(file) {
+  if (!file) return;
+  const btn = $('goBtn'); btn.disabled = true;
+  try {
+    showStatus('Reading your route file…');
+    if (file.size > 30e6) throw new Error('That file is too big for a route.');
+    const plan = await readRouteFile(file.name, await file.arrayBuffer());
+    showStatus(plan.mode === 'stops' ? `Finding roads through ${plan.count} stops…` : 'Getting the route ready…');
+    const route = await routeFromPlan(plan);
+    const s = route.coords[0], e = route.coords[route.coords.length - 1];
+    clearTripTime();
+    setPlace('from', { name: plan.startName || `Start of ${plan.title}`, lat: s[1], lon: s[0], cc: '' });
+    setPlace('to', { name: plan.endName || `End of ${plan.title}`, lat: e[1], lon: e[0], cc: '' });
+    state.route = route; routeKey = `${state.from.lat},${state.from.lon}|${state.to.lat},${state.to.lon}`; state.newRoute = true;
+    state.fileRoute = { title: plan.title, mode: plan.mode, count: plan.count, dist: route.distance };
+    try { localStorage.setItem('sunside', JSON.stringify({ from: state.from, to: state.to, pace: $('paceInput').value, tripH: '', tripM: '' })); } catch { /* ignore */ }
+    saveFileRoute(); showFileNote(); hideStatus(); compute();
+  } catch (err) {
+    showStatus(err.name === 'AbortError' ? 'The route server took too long. Check your internet and try again.' : (err.message || 'Could not read that file.'), true);
+  } finally { btn.disabled = false; $('routeFile').value = ''; }
+}
+$('fileBtn').addEventListener('click', () => $('routeFile').click());
+$('routeFile').addEventListener('change', e => loadRouteFile(e.target.files[0]));
+$('fileClear').addEventListener('click', () => { dropFileRoute(); state.route = null; showStatus('File route removed. Tap “Show sun side” to use the normal road route.'); });
 
 // ---------- place search (Photon, OpenStreetMap data) ----------
 const KIND = { city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', suburb: 'Area', neighbourhood: 'Area', locality: 'Locality', county: 'District', state: 'State', district: 'District', street: 'Street', house: 'Address' };
@@ -151,14 +222,15 @@ function hideStatus() { $('status').hidden = true; }
 async function fetchT(url, ms, headers) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { return await fetch(url, { signal: c.signal, headers }); } finally { clearTimeout(t); } }
 
 // ---------- routing (OSRM) ----------
-async function getRoute(a, b) {
-  const url = `https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&annotations=duration`;
+async function getRoute(a, b) { return getRouteVia([[a.lon, a.lat], [b.lon, b.lat]]); }
+async function getRouteVia(stops) { // stops: [[lon,lat],...] in driving order
+  const url = `https://router.project-osrm.org/route/v1/driving/${stops.map(p => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(';')}?overview=full&geometries=geojson&annotations=duration`;
   const r = await fetchT(url, 25000);
   if (r.status === 429) throw new Error('The free route server is busy. Wait a minute and try again.');
   const j = await r.json().catch(() => ({}));
   if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.code === 'NoRoute' ? 'No road route between these places (is there a sea in the way?).' : 'Could not get a road route right now. Please try again.');
   const rt = j.routes[0], coords = rt.geometry.coordinates;
-  let durations = rt.legs[0]?.annotation?.duration;
+  let durations = rt.legs.flatMap(l => l.annotation?.duration || []);
   if (!durations || durations.length !== coords.length - 1) durations = null;
   else { // keep per-stretch times consistent with the route's total time
     const sum = durations.reduce((a, b) => a + b, 0);
@@ -185,7 +257,6 @@ async function resolve(key) {
   return state[key];
 }
 
-let routeKey = '';
 async function run() {
   const btn = $('goBtn'); btn.disabled = true;
   try {
@@ -203,6 +274,9 @@ async function run() {
 // recompute instantly when time or speed changes (no new route needed)
 ['dateInput', 'timeInput', 'paceInput', 'tripH', 'tripM'].forEach(id => $(id).addEventListener('change', () => { syncPaceUI(); if (state.route && state.res) compute(); }));
 ['tripH', 'tripM'].forEach(id => $(id).addEventListener('input', syncPaceUI));
+['tripH', 'tripM', 'paceInput'].forEach(id => $(id).addEventListener('change', () => {
+  try { const v = JSON.parse(localStorage.getItem('sunside') || 'null'); if (v) localStorage.setItem('sunside', JSON.stringify({ ...v, pace: $('paceInput').value, tripH: $('tripH').value, tripM: $('tripM').value })); } catch { /* ignore */ }
+}));
 
 // ---------- analysis ----------
 function compute() {
