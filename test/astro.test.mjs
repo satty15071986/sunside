@@ -81,6 +81,19 @@ ok(junSep < 25 && decSep > 150, `Orion behind the Sun in June (${junSep.toFixed(
   ok(Math.abs(ref.altitude - c.alt) < 0.02 && c.alt > 45, `Orion at 11 pm IST, 9 Dec, Kolkata: ${c.alt.toFixed(1)}° up in the ${C.dirWord(c.az)} (reference ${ref.altitude.toFixed(1)}°)`);
 }
 
+// 8. Horizon view: rise/set search matches Astronomy Engine; never-rises / never-sets cases.
+{
+  const t0 = Date.UTC(2026, 11, 9, 12, 0), cr = C.crossings({ kind: 'body', key: 'Sun' }, t0, lat, lon), rs = C.riseSet('Sun', t0, lat, lon);
+  ok(Math.abs(cr.rise - rs.rise) < 90000 && Math.abs(cr.set - rs.set) < 90000, `Sun rise/set from the horizon search within ${(Math.max(Math.abs(cr.rise - rs.rise), Math.abs(cr.set - rs.set)) / 1000).toFixed(0)} s of Astronomy Engine`);
+  const mr = C.crossings({ kind: 'body', key: 'Moon' }, t0, lat, lon), mrs = C.riseSet('Moon', t0, lat, lon);
+  ok(Math.abs(mr.rise - mrs.rise) < 120000, `Moonrise from the horizon search within ${(Math.abs(mr.rise - mrs.rise) / 1000).toFixed(0)} s`);
+  const acr = C.crossings({ kind: 'star', ra: 186.6496, dec: -63.0991 }, t0, 30, lon); // Acrux from 30°N: never rises (needs < 26.9°N)
+  const pol = C.crossings({ kind: 'star', ra: C.POLARIS.ra, dec: C.POLARIS.dec }, t0, lat, lon);
+  ok(acr.neverRises && pol.neverSets, 'Acrux never rises from 30°N; Polaris never sets from Kolkata');
+  const path = C.dayPath({ kind: 'star', ra: C.POLARIS.ra, dec: C.POLARIS.dec }, t0, lat, lon);
+  ok(Math.max(...path.map(p => p.alt)) - Math.min(...path.map(p => p.alt)) < 1.6, 'Polaris’s daily circle is tiny (stays at your latitude)');
+}
+
 console.log('Moon now:', mi.name, (mi.frac * 100).toFixed(0) + '% lit', '| Venus:', C.venusInfo(ms));
 console.table(C.bodiesAt(ms, lat, lon).map(b => ({ b: b.name, az: b.az.toFixed(1), alt: b.alt.toFixed(1), mag: b.mag?.toFixed(1) })));
 if (fail) { console.error(fail, 'astro checks failed'); process.exit(1); }

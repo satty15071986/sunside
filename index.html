@@ -24,12 +24,16 @@
   <section class="stage night" id="stage" aria-label="Sky and space views">
     <div id="sky" class="view"></div>
     <div id="space" class="view" hidden></div>
+    <div id="horizon" class="view" hidden></div>
+    <div class="hz-strip hz" id="hzStrip" hidden></div>
+    <button type="button" class="hz-info hz" id="hzInfo" hidden></button>
     <div class="caption" id="caption" hidden aria-live="polite"></div>
     <div class="brand"><img src="icon.svg" alt="" width="28" height="28" style="border-radius:7px"><span>Akash</span></div>
     <div class="stage-tools">
       <div class="seg" role="tablist">
         <button type="button" role="tab" aria-selected="true" data-view="sky">Sky</button>
         <button type="button" role="tab" aria-selected="false" data-view="space">Space</button>
+        <button type="button" role="tab" aria-selected="false" data-view="horizon">Horizon</button>
       </div>
       <button type="button" class="chip-btn sk" id="compassBtn" aria-pressed="false">Point phone</button>
       <button type="button" class="chip-btn sk" id="linesBtn" aria-pressed="true">Star patterns</button>
@@ -74,6 +78,8 @@
       </div>
       <div class="small" id="timeNote"></div>
     </div>
+
+    <article class="card hz" id="hzCard" hidden></article>
 
     <article class="card moon-card" id="moonCard"></article>
 

@@ -1,1 +1,1 @@
-export const VERSION = 'v2.1.0 (Akash: Orion + Saptarshi in space)';
+export const VERSION = 'v2.2.0 (Akash: Horizon view)';

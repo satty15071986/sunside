@@ -145,6 +145,35 @@ export function sunCross(ms, lat, lon, dir, alt) {
   return A().SearchAltitude('Sun', obsOf(lat, lon), dir, T(ms), 1.05, alt)?.date.getTime() ?? null;
 }
 
+// ---------- Horizon view: any target's height, its daily circle, and when it crosses your horizon ----------
+// target: { kind: 'body', key } (Sun, Moon, planets) or { kind: 'star', ra, dec } (J2000 degrees; also pattern centres)
+export function targetHor(tg, ms, lat, lon) {
+  if (tg.kind === 'body') {
+    const t = T(ms), o = obsOf(lat, lon), eq = A().Equator(tg.key, t, o, true, true), h = A().Horizon(t, o, eq.ra, eq.dec, 'normal');
+    return { az: h.azimuth, alt: h.altitude };
+  }
+  return raDecToHor(eqjToHor(ms, lat, lon), tg.ra, tg.dec);
+}
+// Positions from 12 h before to 12 h after `ms`: the circle Earth's turning carries it round in a day.
+export function dayPath(tg, ms, lat, lon, n = 96) {
+  const pts = []; for (let i = 0; i <= n; i++) { const t = ms + (i / n - 0.5) * 86400000; pts.push({ ms: t, ...targetHor(tg, t, lat, lon) }); }
+  return pts;
+}
+// Next rise and set within 26 h (to about a minute), or whether it never rises / never sets here.
+// The Sun and Moon "rise" when their top edge touches the horizon (centre ≈ 0.27° below it, refraction already included).
+export function crossings(tg, ms, lat, lon) {
+  const h0 = tg.kind === 'body' && (tg.key === 'Sun' || tg.key === 'Moon') ? -0.27 : 0, step = 600000;
+  let prev = targetHor(tg, ms, lat, lon).alt, rise = null, set = null, up = prev > h0, everUp = up, everDown = !up;
+  for (let t = ms + step; t <= ms + 26 * 3600000 && (rise == null || set == null); t += step) {
+    const a = targetHor(tg, t, lat, lon).alt, f = (h0 - prev) / (a - prev), when = t - step + f * step;
+    if (prev <= h0 && a > h0 && rise == null) rise = when;
+    if (prev > h0 && a <= h0 && set == null) set = when;
+    if (a > h0) everUp = true; else everDown = true;
+    prev = a;
+  }
+  return { rise, set, neverRises: !everUp, neverSets: !everDown };
+}
+
 // ---------- Space view: everything in the J2000 ecliptic frame, in AU ----------
 export function spaceAt(ms, lat, lon) {
   const t = T(ms), toEcl = A().Rotation_EQJ_ECL();

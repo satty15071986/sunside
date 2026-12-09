@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { SkyView } from './astrosky.js';
 import { SpaceView } from './astrospace.js';
-import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, zonedToUtc, POLARIS, PATTERNS, patternSky } from './astro-core.js';
+import { HorizonView } from './astrohorizon.js';
+import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, zonedToUtc, POLARIS, PATTERNS, patternSky, patternCentre, BODIES, targetHor, dayPath, crossings } from './astro-core.js';
 import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -24,7 +25,7 @@ const hm = ms => {
 const dayHm = ms => ms == null ? '—' : fmt(ms, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 const sky = new SkyView($('sky'));
-let space = null;
+let space = null, horizon = null;
 const skyData = await (await fetch('data/sky.json')).json();
 sky.setData(skyData); sky.setLimit(st.lim); sky.setLines(true);
 
@@ -87,14 +88,19 @@ $('playBtn').addEventListener('click', () => {
 function setView(v) {
   st.view = v;
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
-  $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; $('spaceNote').hidden = v !== 'space';
+  $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; $('spaceNote').hidden = v !== 'space'; $('horizon').hidden = v !== 'horizon';
+  document.querySelectorAll('.hz').forEach(e => { e.hidden = v !== 'horizon'; }); $('stage').classList.toggle('hz-on', v === 'horizon');
+  if (v === 'horizon' && !horizon) { horizon = new HorizonView($('horizon')); hzStrip(); }
+  if (v === 'horizon') horizon.resize();
   document.querySelectorAll('.sk').forEach(e => { e.hidden = v !== 'sky'; });
   document.querySelectorAll('.sp').forEach(e => { e.hidden = v !== 'space'; });
   if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); }
   if (v === 'space') { space.resize(); } else sky.resize();
   if (v !== 'sky' && sky.compass) setCompass(false);
   hideCaption(); render(true);
+  if (v === 'horizon') hzFocus(hz.focus, true);
 }
+$('hzInfo').addEventListener('click', () => $('hzCard').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 const SPACE_BTNS = { wide: 'wideBtn', close: 'closeBtn', saptarshi: 'saptBtn', orion: 'orionBtn' };
 const PAT_SHORT = {
@@ -179,6 +185,101 @@ sky.onPick = hit => {
     void dec;
   }
 };
+
+// ---------------- horizon view ----------------
+// Ids: 'b:<body>', 'p:<pattern>', 's:<named star>'. The user picks which ones to show (kept on this device).
+const INDIAN = { Sirius: 'Lubdhak', Canopus: 'Agastya', Arcturus: 'Swati', Spica: 'Chitra', Antares: 'Jyeshtha', Regulus: 'Magha', Aldebaran: 'Rohini', Vega: 'Abhijit', Pollux: 'Punarvasu', Altair: 'Shravana', Betelgeuse: 'Ardra', Polaris: 'Dhruva' };
+const hz = { ids: ['b:Sun', 'b:Moon', 'b:Venus', 's:Polaris', 'p:orion', 'p:saptarshi'], focus: 'p:saptarshi', cache: {} };
+try { const h = JSON.parse(localStorage.getItem('akash-horizon') || 'null'); if (h?.ids?.length) Object.assign(hz, { ids: h.ids, focus: h.focus }); } catch { /* ignore */ }
+const hzSave = () => { try { localStorage.setItem('akash-horizon', JSON.stringify({ ids: hz.ids, focus: hz.focus })); } catch { /* ignore */ } };
+function hzTarget(id) {
+  const k = id[0], v = id.slice(2);
+  if (k === 'b') { const b = BODIES.find(x => x.key === v); return b && { id, name: b.name, color: b.color, tg: { kind: 'body', key: v } }; }
+  if (k === 'p') { const p = PATTERNS[v]; if (!p) return null; const c = patternCentre(v); return { id, name: p.name, color: p.color, tg: { kind: 'star', ra: c.ra, dec: c.dec }, pattern: v }; }
+  const n = skyData.names.find(x => x[1] === v); if (!n) return null;
+  const [ra, dec, mag] = skyData.stars[n[0]];
+  return { id, name: INDIAN[v] ? `${v} (${INDIAN[v]})` : v, short: v, color: v === 'Polaris' ? '#ffd77a' : '#cfe0ff', tg: { kind: 'star', ra, dec }, mag };
+}
+function hzStrip() {
+  const ts = hz.ids.map(hzTarget).filter(Boolean);
+  const opt = (id, t) => hz.ids.includes(id) ? '' : `<option value="${id}">${t}</option>`;
+  const stars = skyData.names.map(n => n[1]).sort();
+  $('hzStrip').innerHTML = ts.map(t => {
+    const h = hzNow(t);
+    return `<button type="button" class="chip" data-id="${t.id}" aria-pressed="${t.id === hz.focus}"><i style="background:${t.color}"></i>${t.short || t.name}<small>${h.alt > 0 ? 'up' : 'below'}</small>${t.id === hz.focus && ts.length > 1 ? '<span class="x" role="button" aria-label="Remove" data-x="1">✕</span>' : ''}</button>`;
+  }).join('') + (ts.length < 10 ? `<select id="hzAdd" aria-label="Add to horizon view"><option value="">+ Add</option>
+    <optgroup label="Sun, Moon, planets">${BODIES.map(b => opt('b:' + b.key, b.name)).join('')}</optgroup>
+    <optgroup label="Star patterns">${Object.entries(PATTERNS).map(([k, p]) => opt('p:' + k, `${p.name} (${p.en})`)).join('')}</optgroup>
+    <optgroup label="Bright stars">${stars.map(n => opt('s:' + n, INDIAN[n] ? `${n} (${INDIAN[n]})` : n)).join('')}</optgroup></select>` : '');
+  $('hzStrip').querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  $('hzAdd')?.addEventListener('change', e => { const id = e.target.value; if (!id) return; hz.ids.push(id); hzFocus(id); });
+}
+$('hzStrip').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (e.target.dataset.x) { hz.ids = hz.ids.filter(x => x !== b.dataset.id); hzFocus(hz.ids[hz.ids.length - 1]); return; }
+  hzFocus(b.dataset.id);
+});
+const hzNow = t => t.tg.kind === 'body' ? cache.bodies.find(b => b.key === t.tg.key) : raDecToHor(cache.rot, t.tg.ra, t.tg.dec);
+function hzFocus(id, quiet) {
+  if (!hz.ids.includes(id)) id = hz.ids[0];
+  hz.focus = id; hzSave(); hzStrip();
+  const t = hzTarget(id); if (!t || !horizon) return;
+  horizon.aim(hzNow(t).az); hzRender(); hzExplain(t); void quiet;
+}
+// Daily circle and rise/set for the focused object, recomputed every 10 minutes of app time.
+function hzPathInfo(t) {
+  const key = `${t.id}|${Math.floor(st.ms / 600000)}|${st.lat}|${st.lon}`;
+  if (hz.cache.key !== key) {
+    const cr = crossings(t.tg, st.ms, st.lat, st.lon);
+    if (cr.rise) { cr.riseAz = targetHor(t.tg, cr.rise, st.lat, st.lon).az; cr.riseTxt = hm(cr.rise); }
+    if (cr.set) { cr.setAz = targetHor(t.tg, cr.set, st.lat, st.lon).az; cr.setTxt = hm(cr.set); }
+    hz.cache = { key, path: dayPath(t.tg, st.ms, st.lat, st.lon), cr };
+  }
+  return hz.cache;
+}
+function hzRender() {
+  horizon.setPlace(st.lat);
+  const items = hz.ids.map(hzTarget).filter(Boolean).map(t => {
+    const h = hzNow(t), it = { id: t.id, name: t.short || t.name, color: t.color, az: h.az, alt: h.alt, focus: t.id === hz.focus };
+    if (t.pattern) { const p = PATTERNS[t.pattern]; it.stars = p.stars.map(s => ({ ...raDecToHor(cache.rot, s[2], s[3]), mag: s[4] })); it.lines = p.lines; }
+    return it;
+  });
+  horizon.update(items);
+  const f = hzTarget(hz.focus);
+  if (f) { const pi = hzPathInfo(f); horizon.setPath(pi.path, f.color, pi.cr); }
+  if (f && (!hzRender.t || performance.now() - hzRender.t > 700)) { hzRender.t = performance.now(); hzExplain(f); }
+  const sig = items.map(i => i.alt > 0 ? 1 : 0).join(''); if (sig !== hz.sig) { hz.sig = sig; hzStrip(); } // refresh up/below tags only when they change
+}
+// Plain-words answer to "why can't I see it?"
+function hzExplain(t) {
+  const h = hzNow(t), { cr } = hzPathInfo(t), sun = cache.bodies[0];
+  const where = `${dirWord(h.az).toLowerCase()} (${Math.round(h.az)}°)`;
+  const isSun = t.id === 'b:Sun', isMoon = t.id === 'b:Moon', star = t.tg.kind === 'star';
+  let s;
+  if (h.alt > 0) {
+    s = `<b>${t.name}: above your horizon</b><span>${Math.round(h.alt)}° up in the ${where}. Nothing but air between you and it.`;
+    s += cr.neverSets ? ' From here it never sets: its whole daily circle stays above your ground.' : cr.set ? ` Earth’s turning carries it down to the horizon at ${hm(cr.set)}.` : '';
+    if (!isSun && !isMoon && sun.alt > -6) s += ' But right now the Sun lights up the sky, so you can’t see it until it gets dark.';
+    if (isMoon && moonHidden(h, sun)) s += ' It is New Moon, though: the lit side faces away from us, so you can’t see it.';
+    s += '</span>';
+  } else {
+    s = `<b>${t.name}: below your horizon</b><span>${Math.round(-h.alt)}° under the ground in the ${where}. Your line of sight to it (dashed) goes through the Earth itself — that is all “below the horizon” means.`;
+    if (isSun) s += ' That is why it is night for you.';
+    if (cr.neverRises) {
+      if (star && st.lat >= 0 && t.tg.dec < 0) s += ` It sits so far south in the sky that its daily circle never clears your horizon at ${st.lat.toFixed(1)}°N. You would see it from anywhere south of about ${Math.floor(90 + t.tg.dec)}°N.`;
+      else if (star && st.lat < 0 && t.tg.dec > 0) s += ` It sits so far north in the sky that its daily circle never clears your horizon at ${(-st.lat).toFixed(1)}°S. You would see it from anywhere north of about ${Math.floor(t.tg.dec - 90)}°.`;
+      else s += ' It does not come up at all in the next day from here.';
+    } else if (cr.rise) s += ` Earth keeps turning, and it comes up in the ${dirWord(cr.riseAz).toLowerCase()} at ${hm(cr.rise)}.`;
+    s += '</span>';
+  }
+  const short = h.alt > 0
+    ? `${Math.round(h.alt)}° up in the ${where}${cr.neverSets ? ' · never sets here' : cr.set ? ` · sets ${hm(cr.set)}` : ''}`
+    : `${Math.round(-h.alt)}° below, in the ${where} · ${cr.neverRises ? 'never rises from here' : cr.rise ? `rises ${hm(cr.rise)}` : 'not up in the next day'}`;
+  $('hzInfo').innerHTML = `<b class="${h.alt > 0 ? 'up' : 'dn'}">${t.short || t.name} · ${h.alt > 0 ? 'above' : 'below'} horizon</b><span>${short}</span><em>Why? ↓</em>`;
+  $('hzCard').innerHTML = `<h2>Your horizon: ${t.name}</h2><p class="hz-why">${s.replace(/<b>.*?<\/b><span>/, '').replace('</span>', '')}</p>
+    <p class="small">The coloured circle in the view is its path over 24 hours: bright where it is above your ground, dashed where it is under it. Every star’s circle turns around Earth’s axis (the gold dashed line), which points at the North Star — so the North Star hardly moves, stars near it never set, and stars far to the south only skim your horizon or never clear it.</p>
+    <p class="small hint">Tap a name along the bottom of the view to switch; “+ Add” puts any planet, star pattern or bright star in. Drag to turn the view.</p>`;
+}
 
 // ---------------- panel ----------------
 const cache = { key: null };
@@ -276,6 +377,7 @@ function render(force) {
   const bodies = bodiesAt(st.ms, st.lat, st.lon), rot = eqjToHor(st.ms, st.lat, st.lon);
   cache.bodies = bodies; cache.rot = rot; sky.sunAlt = bodies[0].alt; sky._applyLimit();
   if (st.view === 'sky') sky.update(st.ms, st.lat, st.lon, bodies, rot);
+  else if (st.view === 'horizon') { if (horizon) hzRender(); }
   else if (space) { cache.space = spaceAt(st.ms, st.lat, st.lon); space.setPlace(st.lat, st.lon); space.update(st.ms, cache.space, bodies); }
   syncInputs();
   $('timeNote').textContent = `${fmt(st.ms, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })} (${tz})${st.live ? ' · live' : ''}`;
