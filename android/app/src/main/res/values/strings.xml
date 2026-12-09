@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">SunSide</string>
-    <string name="title_activity_main">SunSide</string>
+    <string name="app_name">Akash</string>
+    <string name="title_activity_main">Akash</string>
     <string name="package_name">io.github.satty15071986.sunside</string>
     <string name="custom_url_scheme">io.github.satty15071986.sunside</string>
 </resources>

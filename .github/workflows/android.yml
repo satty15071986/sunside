@@ -48,5 +48,5 @@ jobs:
           if gh release view "app-v$VER" >/dev/null 2>&1; then
             gh release upload "app-v$VER" sunside.apk --clobber
           else
-            gh release create "app-v$VER" sunside.apk --title "SunSide app $VER" --notes "Install sunside.apk on Android. The app always opens the latest SunSide website." --latest
+            gh release create "app-v$VER" sunside.apk --title "Akash app $VER" --notes "Install sunside.apk on Android. The app always opens the latest Akash website." --latest
           fi

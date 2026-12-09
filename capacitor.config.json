@@ -1,12 +1,12 @@
 {
   "appId": "io.github.satty15071986.sunside",
-  "appName": "SunSide",
+  "appName": "Akash",
   "webDir": "www",
   "server": {
     "url": "https://satty15071986.github.io/sunside/",
     "errorPath": "index.html"
   },
-  "appendUserAgent": "SunSideApp/1.0.0",
-  "backgroundColor": "#0b1d33",
+  "appendUserAgent": "SunSideApp/1.1.0",
+  "backgroundColor": "#050b15",
   "android": { "allowMixedContent": false }
 }

@@ -3,7 +3,7 @@
 // Astronomy Engine); sizes and the Earth–Moon distance are enlarged so everything can be seen.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { landTexture, ll2v } from './globe.js';
+import { landTexture, ll2v } from './earth.js';
 import { label } from './astrosky.js';
 import { orbitPoints } from './astro-core.js';
 

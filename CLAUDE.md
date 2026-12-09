@@ -1,13 +1,13 @@
-# SunSide – rules for changes
-- Plain static site, no build step. Libraries live in vendor/ (three 0.160, Leaflet 1.9.4, d3-geo, topojson, tz-lookup).
-- Every push to main publishes to GitHub Pages automatically after `node test/sun.test.mjs` passes.
-- Bump VERSION in js/version.js on every change (v1.0.0 = car, v1.4.0 = Night Sky page).
-- External services (free, no key): OSRM demo router, Photon search, OpenStreetMap tiles. Keep attribution in the footer.
-- Sun side: rel = (sun azimuth − car heading) mod 360; 0–180 = right. Heading is averaged over ±250 m.
-- Place search: Ola Maps autocomplete when `OLA_MAPS_KEY` in js/config.js is set (India-wide apartments/landmarks), else Photon. Pin button opens a map picker (works without any key).
-- Android app: Capacitor shell in android/ that opens the live site (server.url), so web changes reach the app automatically. GitHub Actions (android.yml) builds a signed APK when android/ or capacitor.config.json changes and publishes it as release `app-v<versionName>`; download: https://github.com/satty15071986/sunside/releases/latest/download/sunside.apk
+# Akash (formerly SunSide) – rules for changes
+- Astronomy app: "What's in my sky?" Sky view + Space view. The SunSide car-trip feature was removed in v2.0.0 (still in git history before that commit).
+- Plain static site, no build step. Libraries live in vendor/ (three 0.160, Astronomy Engine, d3-geo, topojson, tz-lookup).
+- Every push to main publishes to GitHub Pages automatically after `node test/astro.test.mjs` passes.
+- Bump VERSION in js/version.js on every change (v1.4.0 = Night Sky page, v2.0.0 = Akash, Night Sky only).
+- Repo name, Pages URL (https://satty15071986.github.io/sunside/), Android package id (io.github.satty15071986.sunside), APK file name (sunside.apk), the `SunSideApp/x.y.z` user-agent tag and the localStorage key 'sunside-sky' keep the old name on purpose: changing them would break installed apps or saved places.
+- Files: index.html (page), astro.html (redirect for old links), astro.css + style.css, js/astro.js (UI), js/astrosky.js (Sky view), js/astrospace.js (Space view), js/earth.js (globe texture), js/astro-core.js (maths). test/noaa-sun.mjs is an independent NOAA sun formula used only by the test as a cross-check.
+- Positions from Astronomy Engine (vendor/astronomy.min.js, npm astronomy-engine). Stars/constellations: data/sky.json, rebuilt with `node tools/build-stars.mjs` (d3-celestial devDependency). Sky frame: x = East, y = Up, z = South. New top-level files must be added to the copy list in .github/workflows/pages.yml.
+- New Moon (v1.6.1): when the Moon is within 12° of the Sun (moonHidden in astro-core) it is drawn as an outline labelled "New Moon — not visible".
+- External services (free, no key): Photon reverse lookup for place names. Keep attribution in the footer.
+- Android app: Capacitor shell in android/ that opens the live site (server.url), so web changes reach the app automatically. App name "Akash". GitHub Actions (android.yml) builds a signed APK when android/ or capacitor.config.json changes and publishes it as release `app-v<versionName>`; download: https://github.com/satty15071986/sunside/releases/latest/download/sunside.apk
 - Native change = bump versionCode+versionName in android/app/build.gradle, appendUserAgent in capacitor.config.json, and "app" in version.json (shows the in-app "Update now" bar on older apps).
 - Signing key: made by the workflow on its first run, saved only as android/sunside-release.jks.enc (locked with the SIGNING_PASSPHRASE repo secret, which only the owner knows). Never commit the decrypted .jks; never delete the .enc (phones could no longer update).
-- Night Sky page (astro.html, astro.css, js/astro*.js): positions from Astronomy Engine (vendor/astronomy.min.js, npm astronomy-engine); maths in js/astro-core.js, checked by test/astro.test.mjs (both tests run before publishing). Stars/constellations: data/sky.json, rebuilt with `node tools/build-stars.mjs` (d3-celestial devDependency). Sky frame: x = East, y = Up, z = South. New top-level files must be added to the copy list in .github/workflows/pages.yml.
-- Trip time box (v1.5.0): optional hours/minutes (e.g. copied from Google Maps) replaces Road speed; pace = typed time / OSRM duration. Cleared when a place changes.
-- Route file (v1.6.0): js/routefile.js reads KML/KMZ/GPX (regex parser, KMZ via DecompressionStream). Dense track (≥20 pts, ≤1.5 km spacing) = drive exactly along it; otherwise pins (numbered "1. …" ones first, in number order — matches the map-pointing skill's KMLs) or a rough line's corners become OSRM stops (max 25). Remembered in localStorage 'sunsideFile'. Tested by test/routefile.test.mjs.

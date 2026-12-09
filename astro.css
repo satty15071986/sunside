@@ -1,7 +1,5 @@
 /* Night Sky page – extends style.css */
 .stage.night{background:#03060d}
-.brand.back{pointer-events:auto;text-decoration:none}
-.crumb{font-size:14px;font-weight:700;color:var(--mute);text-decoration:none;margin-bottom:2px}
 .place-box{flex:1;min-height:46px;display:flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--field);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .latlon summary{font-size:13px;color:var(--mute);cursor:pointer;padding:6px 0;min-height:30px}
 .latlon .grid2{margin:6px 0}

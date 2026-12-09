@@ -1,1 +1,1 @@
-export const VERSION = 'v1.6.1 (car + sky + space + night sky)';
+export const VERSION = 'v2.0.0 (Akash: sky + space)';

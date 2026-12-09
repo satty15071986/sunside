@@ -3,155 +3,109 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b1d33">
-<title>SunSide – which side gets the sun?</title>
-<meta name="description" content="Plan a road trip and see, minute by minute, which side of the car gets the sun.">
+<meta name="theme-color" content="#050b15">
+<title>Akash – find the Moon, Venus and the North Star</title>
+<meta name="description" content="Stand on your roof and match what you see: the real positions of the Sun, Moon, Venus, planets and the North Star, in sky view and space view.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="astro.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+<script src="vendor/astronomy.min.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-geo.min.js"></script>
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/tz.js"></script>
-<script src="vendor/leaflet/leaflet.js"></script>
 </head>
-<body>
+<body class="astro">
 <div class="app">
-  <section class="stage" id="stage" aria-label="Globe">
-    <div id="globe" class="view"></div>
-    <div id="sky" class="view" hidden></div>
+  <section class="stage night" id="stage" aria-label="Sky and space views">
+    <div id="sky" class="view"></div>
     <div id="space" class="view" hidden></div>
-    <div class="space-note" id="spaceNote" hidden>Not to scale: the real Sun is 109× wider than Earth and 150 million km away.</div>
-    <div id="map" class="view" hidden></div>
     <div class="caption" id="caption" hidden aria-live="polite"></div>
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ffb238"/><path d="M16 9a7 7 0 0 0 0 14z" fill="#2f8fd8"/><g stroke="#ffb238" stroke-width="2.2" stroke-linecap="round"><path d="M16 2v3M16 27v3M2 16h3M27 16h3M6 6l2 2M24 24l2 2M26 6l-2 2M8 24l-2 2"/></g></svg><span>SunSide</span></div>
-    <div class="stage-tools" id="stageTools" hidden>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="#ffb238"/><path d="M16 9a7 7 0 0 0 0 14z" fill="#2f8fd8"/></svg><span>Akash</span></div>
+    <div class="stage-tools">
       <div class="seg" role="tablist">
-        <button type="button" role="tab" aria-selected="true" data-view="globe">Globe</button>
-        <button type="button" role="tab" aria-selected="false" data-view="sky">Sky</button>
+        <button type="button" role="tab" aria-selected="true" data-view="sky">Sky</button>
         <button type="button" role="tab" aria-selected="false" data-view="space">Space</button>
-        <button type="button" role="tab" aria-selected="false" data-view="map">Map</button>
       </div>
-      <button type="button" class="chip-btn gm" id="fitBtn">Whole route</button>
-      <button type="button" class="chip-btn gm" id="carBtn">Go to car</button>
-      <button type="button" class="chip-btn sk" id="behindBtn" aria-pressed="true" hidden>Behind car</button>
-      <button type="button" class="chip-btn sk" id="northBtn" hidden>North up</button>
-      <button type="button" class="chip-btn sp" id="wideBtn" aria-pressed="true" hidden>Sun &amp; Earth</button>
-      <button type="button" class="chip-btn sp" id="placeBtn" aria-pressed="false" hidden>Zoom to car</button>
+      <button type="button" class="chip-btn sk" id="compassBtn" aria-pressed="false">Point phone</button>
+      <button type="button" class="chip-btn sk" id="linesBtn" aria-pressed="true">Star patterns</button>
+      <button type="button" class="chip-btn sp" id="wideBtn" aria-pressed="true" hidden>Sun, Venus &amp; Earth</button>
+      <button type="button" class="chip-btn sp" id="closeBtn" aria-pressed="false" hidden>Earth &amp; Moon</button>
     </div>
-    <div class="pick-note" id="pickNote" hidden></div>
+    <div class="zoom sk" id="zoomBox"><button type="button" id="zoomIn" aria-label="Zoom in">+</button><button type="button" id="zoomOut" aria-label="Zoom out">−</button></div>
+    <div class="space-note" id="spaceNote" hidden>Directions and positions are real; sizes and distances are squeezed so everything fits. The real Sun is 109× wider than Earth.</div>
   </section>
 
   <section class="panel">
-    <form id="tripForm" class="card form" autocomplete="off" novalidate>
-      <h1>Which side of the car gets the sun?</h1>
-      <p class="lede">Pick a road trip and a start time. SunSide follows the real road and the real sun, minute by minute.</p>
-      <a class="sky-link" href="astro.html"><span aria-hidden="true">🌙</span><span><b>New: Night Sky</b><small>Find the Moon, Venus and the North Star from your roof</small></span><span aria-hidden="true">→</span></a>
-      <div class="field place">
-        <label for="fromInput">From</label>
+    <div class="card form">
+      <h1>What's in my sky?</h1>
+      <p class="lede">Go up to the roof, look up, and match it here. Real positions of the Sun, Moon, Venus, the planets and the North Star for your place and time.</p>
+      <div class="field">
+        <label>Where you are standing</label>
         <div class="input-row">
-          <input id="fromInput" type="text" placeholder="Home, apartment, landmark or city" enterkeyhint="next">
-          <button type="button" class="icon-btn pin-btn" data-for="from" aria-label="Pick start on the map" title="Pick on the map"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></button>
+          <div class="place-box" id="placeName">Kolkata</div>
           <button type="button" class="icon-btn" id="locBtn" aria-label="Use my location" title="Use my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7" fill="none"/></svg></button>
         </div>
-        <ul class="suggest" id="fromList" role="listbox" hidden></ul>
-      </div>
-      <button type="button" class="swap" id="swapBtn" aria-label="Swap start and end"><svg viewBox="0 0 24 24"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/></svg></button>
-      <div class="field place">
-        <label for="toInput">To</label>
-        <div class="input-row">
-          <input id="toInput" type="text" placeholder="Where are you going?" enterkeyhint="go">
-          <button type="button" class="icon-btn pin-btn" data-for="to" aria-label="Pick destination on the map" title="Pick on the map"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></button>
-        </div>
-        <ul class="suggest" id="toList" role="listbox" hidden></ul>
-      </div>
-      <div class="file-row">
-        <button type="button" class="file-btn" id="fileBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M12 10v6M9 13l3-3 3 3"/></svg>Use my route file (KML/KMZ/GPX)</button>
-        <input type="file" id="routeFile" hidden>
-        <div class="file-note" id="fileNote" hidden><span id="fileNoteText"></span> <button type="button" class="link-btn" id="fileClear">Remove</button></div>
+        <details class="latlon"><summary>Type latitude / longitude</summary>
+          <div class="grid2"><input id="latInput" type="number" step="0.0001" min="-90" max="90" aria-label="Latitude" placeholder="Latitude"><input id="lonInput" type="number" step="0.0001" min="-180" max="180" aria-label="Longitude" placeholder="Longitude"></div>
+          <button type="button" class="mini" id="llBtn">Use these</button>
+        </details>
       </div>
       <div class="grid2">
-        <div class="field"><label for="dateInput">Date</label><input id="dateInput" type="date" required></div>
-        <div class="field"><label for="timeInput">Leave at</label><input id="timeInput" type="time" required></div>
+        <div class="field"><label for="dateInput">Date</label><input id="dateInput" type="date"></div>
+        <div class="field"><label for="timeInput">Time</label><input id="timeInput" type="time"></div>
       </div>
-      <div class="field">
-        <label for="paceInput">Road speed</label>
-        <select id="paceInput">
-          <option value="1">Open highway – as fast as the map says</option>
-          <option value="1.2" selected>Normal – 20% slower than the map</option>
-          <option value="1.4">Busy – 40% slower</option>
-          <option value="1.7">Heavy traffic – 70% slower</option>
-        </select>
+      <div class="steps" role="group" aria-label="Move time">
+        <button type="button" data-step="-1440">−1 day</button>
+        <button type="button" data-step="-60">−1 hr</button>
+        <button type="button" class="now" id="nowBtn" aria-pressed="true">Now</button>
+        <button type="button" data-step="60">+1 hr</button>
+        <button type="button" data-step="1440">+1 day</button>
       </div>
-      <div class="field">
-        <label for="tripH">Trip time from Google Maps (optional)</label>
-        <div class="grid2">
-          <input id="tripH" type="number" inputmode="numeric" min="0" max="99" step="1" placeholder="Hours" aria-label="Trip time hours">
-          <input id="tripM" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="Minutes" aria-label="Trip time minutes">
-        </div>
-        <small class="hint" id="tripHint">Fill this in and SunSide uses your time instead of Road speed. Google knows the traffic; the free map doesn't.</small>
+      <div class="play-row">
+        <button type="button" class="sim" id="playBtn"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg><span id="playLabel">Play the night</span></button>
+        <select id="speedSel" aria-label="Play speed"><option value="2">1 hour every 2 s</option><option value="0.25">1 hour every 15 s</option><option value="48">1 day every 1 s</option></select>
       </div>
-      <button class="go" id="goBtn" type="submit">Show sun side</button>
-      <div class="samples"><span>Try:</span><div id="samples"></div></div>
-    </form>
-
-    <div id="status" class="status" role="status" hidden></div>
-
-    <div id="results" hidden>
-      <article class="card verdict" id="verdict"></article>
-
-      <article class="card scrub">
-        <div class="scrub-head">
-          <div><div class="now-time" id="nowTime">–</div><div class="now-sub" id="nowSub"></div></div>
-          <button type="button" class="sim" id="playBtn"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg><span id="playLabel">Simulate</span></button>
-        </div>
-        <form class="at-time" id="atForm"><label for="atInput">Show me at</label><input id="atInput" type="time"><button type="submit">Go</button></form>
-        <div class="at-msg small" id="atMsg" hidden></div>
-        <div class="track-wrap">
-          <div class="strip" id="strip"></div>
-          <input type="range" id="slider" min="0" max="100" value="0" step="1" aria-label="Time along the trip">
-          <div class="ticks" id="ticks"></div>
-        </div>
-        <div class="car-row">
-          <svg id="carView" viewBox="-110 -110 220 220" role="img" aria-label="Car seen from above with the sun around it"></svg>
-          <div class="readout" id="readout"></div>
-        </div>
-      </article>
-
-      <article class="card">
-        <h2>Time with the sun on each side</h2>
-        <div id="bars" class="bars"></div>
-      </article>
-
-      <article class="card">
-        <h2>Stage by stage</h2>
-        <table class="phases"><thead><tr><th>Time</th><th>Sun is</th><th>Shady side</th><th class="num">For</th></tr></thead><tbody id="phaseRows"></tbody></table>
-      </article>
-
-      <details class="card how">
-        <summary>How this works</summary>
-        <ol>
-          <li>The road route comes from OpenStreetMap (OSRM), split into one-minute steps using its expected speed on each stretch, slowed by your road-speed choice.</li>
-          <li>For each minute, SunSide works out where you are and which way the car points (averaged over 500 m of road so bends don't flicker).</li>
-          <li>The sun's compass direction and height come from the NOAA solar formula for that place and moment.</li>
-          <li>Sun direction minus car direction tells you the side: 0° is straight ahead, 90° your right, 270° your left. Low side sun counts more than high sun, because it shines straight through the window.</li>
-        </ol>
-        <p class="small" id="tzNote"></p>
-      </details>
+      <div class="small" id="timeNote"></div>
     </div>
 
-    <footer class="foot">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · Routing: <a href="https://project-osrm.org/">OSRM</a> · Search: <a href="https://photon.komoot.io/">Photon</a> · <span id="ver"></span></footer>
+    <article class="card moon-card" id="moonCard"></article>
+
+    <article class="card">
+      <h2>Where to look</h2>
+      <p class="small hint">Tap a row to turn the sky view to it. One fist held at arm's length covers about 10°.</p>
+      <ul class="look" id="lookList"></ul>
+    </article>
+
+    <article class="card">
+      <h2>Other bright dots up now</h2>
+      <p class="small hint">Brightest first. Planets shine steadily; stars twinkle.</p>
+      <ul class="look" id="brightList"></ul>
+      <div class="field sky-q"><label for="skyQ">Your sky</label>
+        <select id="skyQ"><option value="2.8">City (bright lights) – only the brightest stars</option><option value="3.8">Suburb – most bright stars</option><option value="5">Dark village – many stars</option><option value="9">Show every star (learning mode)</option></select>
+      </div>
+    </article>
+
+    <article class="card" id="spaceCard"></article>
+
+    <details class="card how">
+      <summary>How to match the app with the real sky</summary>
+      <ol>
+        <li>Find north first: the North Star (Polaris) sits almost exactly due north, as high as your latitude. It barely moves all night, while everything else turns around it.</li>
+        <li>Use your fist: held at arm's length, one fist from the horizon is about 10°, so "30° up" is three fists.</li>
+        <li>The Moon's bright edge always faces the Sun. In the evening a growing Moon is lit on the side towards the sunset.</li>
+        <li>Venus is the brightest dot after the Moon. It is never far from the Sun, so you only see it in the west after sunset ("evening star") or in the east before sunrise ("morning star").</li>
+        <li>"Point phone" turns the sky view with your phone's compass. Keep it away from metal and calibrate with a figure-of-eight if the directions look off.</li>
+      </ol>
+      <p class="small">Accuracy: positions come from Astronomy Engine (VSOP87 planets, ELP Moon), which matches NASA JPL to about 1 arc-minute; the Moon is corrected for where you stand on Earth, and heights include air refraction near the horizon. Star positions: Hipparcos catalogue via d3-celestial, adjusted for the slow wobble of Earth's axis. Checked automatically against published Moon phase times on every update.</p>
+    </details>
+    <footer class="foot">Astronomy Engine © Don Cross (MIT) · Stars: Hipparcos via d3-celestial © Olaf Frohn · Place names: Photon, © OpenStreetMap contributors · <span id="ver"></span></footer>
   </section>
 </div>
-<div class="picker" id="picker" hidden role="dialog" aria-modal="true" aria-labelledby="pickTitle">
-  <div class="picker-bar"><b id="pickTitle">Move the map to put the pin on your spot</b><button type="button" class="picker-x" id="pickClose" aria-label="Close">✕</button></div>
-  <div class="picker-map" id="pickMap"><div class="pin-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12z" fill="#ff7a1a" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="10" r="2.6" fill="#fff"/></svg></div></div>
-  <div class="picker-foot"><div class="small" id="pickInfo">Drag the map, or tap a spot. Zoom in for accuracy.</div><button type="button" class="go" id="pickUse">Use this spot</button></div>
-</div>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/astro.js"></script>
 </body>
 </html>

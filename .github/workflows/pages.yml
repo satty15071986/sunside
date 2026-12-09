@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci && node test/sun.test.mjs && node test/astro.test.mjs && node test/routefile.test.mjs
+      - run: npm ci && node test/astro.test.mjs
   deploy:
     needs: test
     runs-on: ubuntu-latest

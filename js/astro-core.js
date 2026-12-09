@@ -143,3 +143,17 @@ export function litWord(angle) {
   const n = ['top', 'upper right', 'right', 'lower right', 'bottom', 'lower left', 'left', 'upper left'];
   return n[Math.round(angle / 45) % 8];
 }
+
+// Local clock time in a time zone → UTC milliseconds (handles daylight saving).
+export function zonedToUtc(y, mo, d, h, mi, tz) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const off1 = tzOffset(guess, tz);
+  const t = guess - off1;
+  const off2 = tzOffset(t, tz);
+  return off1 === off2 ? t : guess - off2;
+}
+export function tzOffset(ms, tz) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(ms));
+  const g = t => +parts.find(p => p.type === t).value;
+  return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second')) - Math.floor(ms / 1000) * 1000;
+}

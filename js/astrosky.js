@@ -131,7 +131,7 @@ export class SkyView {
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(moonR, 48, 32), this.moonMat);
     s.add(this.moon);
     // New Moon: a faint outline instead of a black ball (nothing of it can really be seen then)
-    this.moonGhost = new THREE.Mesh(new THREE.RingGeometry(moonR * 0.9, moonR, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    this.moonGhost = new THREE.Mesh(new THREE.RingGeometry(moonR * 0.9, moonR, 48), new THREE.MeshBasicMaterial({ color: 0x5d6d8c, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
     this.moonGhost.visible = false; s.add(this.moonGhost);
     this.sunSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex(), color: 0xffe9a0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.sunSp.scale.setScalar(R * Math.tan(4 * RAD)); s.add(this.sunSp);

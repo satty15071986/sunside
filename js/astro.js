@@ -2,8 +2,7 @@
 import * as THREE from 'three';
 import { SkyView } from './astrosky.js';
 import { SpaceView } from './astrospace.js';
-import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, POLARIS } from './astro-core.js';
-import { zonedToUtc } from './trip.js';
+import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, zonedToUtc, POLARIS } from './astro-core.js';
 import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -272,3 +271,17 @@ setPlace({});
 setView('sky');
 // start by facing the Moon if it is up, else Venus, else south
 { const b = cache.bodies; const m = b[1], v = b[3]; const t = m.alt > 5 ? m : v.alt > 5 && b[0].alt < 0 ? v : { az: 180, alt: 35 }; sky.az = t.az; sky.alt = Math.min(60, Math.max(20, t.alt)); }
+
+// ---------- Android app: offer an update when a newer app file exists ----------
+(async () => {
+  const m = navigator.userAgent.match(/SunSideApp\/([\d.]+)/); if (!m) return; // app's user-agent tag kept from the SunSide days
+  document.documentElement.classList.add('in-app');
+  try {
+    const v = await (await fetch('version.json', { cache: 'no-store' })).json();
+    const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+    if (older(m[1], v.app)) {
+      const bar = document.createElement('a'); bar.className = 'update-bar'; bar.href = v.apk;
+      bar.textContent = 'New version of the Akash app – Update now'; document.body.prepend(bar);
+    }
+  } catch { /* offline or no version file */ }
+})();

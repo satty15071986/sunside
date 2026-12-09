@@ -2,7 +2,7 @@
 import * as Astronomy from 'astronomy-engine';
 globalThis.Astronomy = Astronomy;
 const C = await import('../js/astro-core.js');
-const { sunPosition } = await import('../js/sun.js');
+const { sunPosition } = await import('./noaa-sun.mjs');
 let fail = 0;
 const ok = (cond, msg) => { if (!cond) { console.error('FAIL', msg); fail++; } else console.log('ok  ', msg); };
 const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
