@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { SkyView } from './astrosky.js';
 import { SpaceView } from './astrospace.js';
-import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, POLARIS } from './astro-core.js';
+import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, POLARIS } from './astro-core.js';
 import { zonedToUtc } from './trip.js';
 import { VERSION } from './version.js';
 
@@ -159,7 +159,7 @@ sky.onPick = hit => {
   if (hit.body) {
     const b = hit.body, up = b.alt > 0;
     let extra = '';
-    if (b.key === 'Moon') { const mi = cache.moon; extra = ` ${mi.name}, ${Math.round(mi.frac * 100)}% lit.`; }
+    if (b.key === 'Moon') { const mi = cache.moon; extra = ` ${mi.name}, ${Math.round(mi.frac * 100)}% lit.`; if (moonHidden(b, cache.bodies[0])) extra += ' Too close to the Sun to see: its lit side faces away from us. Look low in the west just after sunset in a day or two for a thin crescent.'; }
     if (b.key === 'Venus') { const vi = venusInfo(st.ms); extra = ` ${Math.round(b.frac * 100)}% lit (needs binoculars to see the shape). ${vi.side === 'morning' ? 'Morning star now: rises before the Sun.' : 'Evening star now: sets after the Sun.'}`; }
     caption(`<b>${b.name}${b.kind === 'planet' ? ' (planet)' : ''}</b><span>${dirWord(b.az)} (${Math.round(b.az)}°), ${heightWord(b.alt)}${up ? '' : ' — not visible now'}.${extra}</span><span class="why">${FACTS[b.key] || ''}</span>`);
   } else {
@@ -196,7 +196,7 @@ function status(b) {
   const sunAlt = cache.bodies[0].alt;
   if (b.alt <= 0) return ['down', 'Below horizon'];
   if (b.key === 'Sun') return ['day', 'Up – don’t stare'];
-  if (b.key === 'Moon') return ['up', sunAlt > 0 ? 'Up (day sky)' : 'Visible'];
+  if (b.key === 'Moon') return moonHidden(b, cache.bodies[0]) ? ['glare', 'New Moon – not visible'] : ['up', sunAlt > 0 ? 'Up (day sky)' : 'Visible'];
   if (b.key !== 'Polaris' && b.key !== 'star') {
     const el = b.key === 'Venus' ? cache.venus.elong : null;
     if (el != null && el < 10) return ['glare', 'Lost in glare'];
@@ -216,7 +216,7 @@ function panel() {
   const ang = moonLitAngle(moon, sun);
   $('moonCard').innerHTML = `${moonSvg(mi.frac, ang)}<div><h2>${mi.name}</h2>
     <p>${Math.round(mi.frac * 100)}% lit · ${mi.age.toFixed(1)} days since New Moon</p>
-    <p>${moon.alt > 0 ? `Now in the ${dirWord(moon.az).toLowerCase()}, ${Math.round(moon.alt)}° up. Bright edge on the <b>${litWord(ang)}</b> — that side faces the Sun.` : `Below the horizon now. ${riseSetText('Moon')}.`}</p>
+    <p>${moon.alt > 0 && moonHidden(moon, sun) ? `Up in the ${dirWord(moon.az).toLowerCase()} near the Sun, but you can’t see it: its lit side faces away from us and the Sun’s glare hides it.` : moon.alt > 0 ? `Now in the ${dirWord(moon.az).toLowerCase()}, ${Math.round(moon.alt)}° up. Bright edge on the <b>${litWord(ang)}</b> — that side faces the Sun.` : `Below the horizon now. ${riseSetText('Moon')}.`}</p>
     <span class="pill">Full: ${dayHm(mi.nextFull)}</span><span class="pill">New: ${dayHm(mi.nextNew)}</span></div>`;
   const pol = raDecToHor(cache.rot, POLARIS.ra, POLARIS.dec);
   const polB = { key: 'Polaris', az: pol.az, alt: pol.alt, mag: POLARIS.mag };

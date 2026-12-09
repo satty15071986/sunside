@@ -1,7 +1,7 @@
 // Sky view: you stand at the centre and look around a planetarium dome.
 // Three.js frame: x = East, y = Up, z = South (so North is -z), the same as a phone's compass frame.
 import * as THREE from 'three';
-import { raDecToHor, eclToRaDec } from './astro-core.js';
+import { raDecToHor, eclToRaDec, moonHidden } from './astro-core.js';
 
 const RAD = Math.PI / 180, R = 100;
 export const hor2v = (az, alt, r = R) => new THREE.Vector3(r * Math.cos(alt * RAD) * Math.sin(az * RAD), r * Math.sin(alt * RAD), -r * Math.cos(alt * RAD) * Math.cos(az * RAD));
@@ -130,6 +130,9 @@ export class SkyView {
     });
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(moonR, 48, 32), this.moonMat);
     s.add(this.moon);
+    // New Moon: a faint outline instead of a black ball (nothing of it can really be seen then)
+    this.moonGhost = new THREE.Mesh(new THREE.RingGeometry(moonR * 0.9, moonR, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    this.moonGhost.visible = false; s.add(this.moonGhost);
     this.sunSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex(), color: 0xffe9a0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.sunSp.scale.setScalar(R * Math.tan(4 * RAD)); s.add(this.sunSp);
     this.sunDisc = new THREE.Mesh(new THREE.CircleGeometry(moonR, 40), new THREE.MeshBasicMaterial({ color: 0xfff2c0 })); s.add(this.sunDisc);
@@ -161,6 +164,8 @@ export class SkyView {
     }
     this.moonLb = label('Moon (drawn 5× bigger)', { size: 26, color: '#fff' }); this.scene.add(this.moonLb);
     this.moonLb.center.set(0.5, 2.6);
+    this.moonNewLb = label('New Moon — not visible (too close to the Sun)', { size: 24, color: '#e6ecff', bg: 'rgba(10,16,32,.6)' }); this.scene.add(this.moonNewLb);
+    this.moonNewLb.center.set(0.5, 2.6); this.moonNewLb.visible = false;
     this.sunLb = label('Sun', { size: 30, color: '#fff3c4' }); this.sunLb.center.set(0.5, 2.4); this.scene.add(this.sunLb);
     this.polLb = label('North Star (Polaris)', { size: 28, color: '#ffd77a', bg: 'rgba(40,28,0,.65)' }); this.polLb.center.set(0.5, 1.9); this.scene.add(this.polLb);
   }
@@ -206,6 +211,10 @@ export class SkyView {
     this.moonMat.uniforms.sunDir.value.copy(sd);
     this.lineMat.opacity = 0.14 + 0.26 * (1 - Math.min(1, Math.max(0, (sun.alt + 6) / 8)));
     const m = bodies.find(b => b.key === 'Moon'); this.moon.position.copy(hor2v(m.az, m.alt)); this.moonLb.position.copy(this.moon.position);
+    this.moonIsNew = moonHidden(m, sun);
+    this.moon.visible = this.moonLb.visible = !this.moonIsNew;
+    this.moonGhost.visible = this.moonNewLb.visible = this.moonIsNew;
+    this.moonGhost.position.copy(this.moon.position); this.moonGhost.lookAt(0, 0, 0); this.moonNewLb.position.copy(this.moon.position);
     for (const b of bodies) {
       const p = this.planets[b.key]; if (!p) continue;
       p.sp.position.copy(hor2v(b.az, b.alt)); p.lb.position.copy(p.sp.position);

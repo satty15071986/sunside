@@ -36,6 +36,11 @@ const mi = C.moonInfo(Date.UTC(2026, 11, 2));
 ok(Math.abs(mi.nextFull - Date.UTC(2026, 11, 24, 1, 28)) < 3 * 60000, `Next full moon ${new Date(mi.nextFull).toISOString()}`);
 ok(Math.abs(mi.nextNew - Date.UTC(2026, 11, 9, 0, 52)) < 3 * 60000, `Next new moon ${new Date(mi.nextNew).toISOString()}`);
 
+// 4b. On New Moon morning (9 Dec 2026, 7:04 am IST, Ghatshila) the Moon is flagged hidden; a week later it is not.
+{ const at = ms => { const b = C.bodiesAt(ms, 22.66, 86.50); return C.moonHidden(b[1], b[0]); };
+  ok(at(Date.UTC(2026, 11, 9, 1, 34)) === true, 'Moon hidden near the Sun on New Moon morning');
+  ok(at(Date.UTC(2026, 11, 16, 12, 0)) === false, 'Moon not hidden at first quarter'); }
+
 // 5. Lit side of the Moon points towards the Sun: with the Sun set in the west and a waxing Moon in the south, lit edge is lower-right/right.
 const ang = C.moonLitAngle({ az: 180, alt: 40 }, { az: 260, alt: -5 });
 ok(ang > 60 && ang < 160, `Evening waxing Moon lit on the ${C.litWord(ang)} (${ang.toFixed(0)}°)`);

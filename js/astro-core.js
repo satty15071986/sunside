@@ -77,6 +77,14 @@ export function moonLitAngle(moon, sun) {
   return (Math.atan2(dot(p, r), dot(p, u)) * DEG + 360) % 360;
 }
 
+// Angle between two sky positions, in degrees.
+export function skySep(a, b) {
+  return Math.acos(Math.min(1, Math.sin(a.alt * RAD) * Math.sin(b.alt * RAD) + Math.cos(a.alt * RAD) * Math.cos(b.alt * RAD) * Math.cos((a.az - b.az) * RAD))) * DEG;
+}
+// Around New Moon the Moon is within ~12° of the Sun: its dark side faces us and it is lost in the glare.
+export const NEW_MOON_SEP = 12;
+export const moonHidden = (moon, sun) => skySep(moon, sun) < NEW_MOON_SEP;
+
 export function venusInfo(ms) {
   const e = A().Elongation('Venus', T(ms));
   return { elong: e.elongation, side: e.visibility }; // 'morning' | 'evening'
