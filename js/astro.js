@@ -399,6 +399,15 @@ setView('sky');
 // start by facing the Moon if it is up, else Venus, else south
 { const b = cache.bodies; const m = b[1], v = b[3]; const t = m.alt > 5 ? m : v.alt > 5 && b[0].alt < 0 ? v : { az: 180, alt: 35 }; sky.az = t.az; sky.alt = Math.min(60, Math.max(20, t.alt)); }
 
+// ---------- Coming back to the app (it was only in the background) also picks up a newer website version ----------
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  try {
+    const live = (await (await fetch('version.json', { cache: 'no-store' })).json()).web, mine = document.querySelector('meta[name=akash-web]')?.content;
+    if (live && mine && live !== mine) { const u = new URL(location.href); u.searchParams.set('v', live); location.replace(u); }
+  } catch { /* offline */ }
+});
+
 // ---------- Android app: offer an update when a newer app file exists ----------
 (async () => {
   const m = navigator.userAgent.match(/SunSideApp\/([\d.]+)/); if (!m) return; // app's user-agent tag kept from the SunSide days

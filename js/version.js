@@ -1,1 +1,1 @@
-export const VERSION = 'v2.2.2 (Akash: Horizon view)';
+export const VERSION = 'v2.2.3 (Akash: Horizon view)';
