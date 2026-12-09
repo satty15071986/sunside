@@ -99,8 +99,17 @@ function setView(v) {
   if (v !== 'sky' && sky.compass) setCompass(false);
   hideCaption(); render(true);
   if (v === 'horizon') hzFocus(hz.focus, true);
+  hzInfoShow();
 }
-$('hzInfo').addEventListener('click', () => $('hzCard').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+// The info note can be folded away so it does not cover the view; "ⓘ Info" brings it back.
+function hzInfoShow(open) {
+  if (open != null) { hz.infoClosed = !open; hzSave(); }
+  const on = st.view === 'horizon'; $('hzInfo').hidden = !on || hz.infoClosed; $('hzInfoOpen').hidden = !on || !hz.infoClosed;
+}
+$('hzInfoTxt').addEventListener('click', () => $('hzCard').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+$('hzInfoClose').addEventListener('click', () => hzInfoShow(false));
+$('hzInfoOpen').addEventListener('click', () => hzInfoShow(true));
+$('hzReset').addEventListener('click', () => { const t = hzTarget(hz.focus); if (t && horizon) horizon.aim(hzNow(t).az); });
 document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 const SPACE_BTNS = { wide: 'wideBtn', close: 'closeBtn', saptarshi: 'saptBtn', orion: 'orionBtn' };
 const PAT_SHORT = {
@@ -190,8 +199,8 @@ sky.onPick = hit => {
 // Ids: 'b:<body>', 'p:<pattern>', 's:<named star>'. The user picks which ones to show (kept on this device).
 const INDIAN = { Sirius: 'Lubdhak', Canopus: 'Agastya', Arcturus: 'Swati', Spica: 'Chitra', Antares: 'Jyeshtha', Regulus: 'Magha', Aldebaran: 'Rohini', Vega: 'Abhijit', Pollux: 'Punarvasu', Altair: 'Shravana', Betelgeuse: 'Ardra', Polaris: 'Dhruva' };
 const hz = { ids: ['b:Sun', 'b:Moon', 'b:Venus', 's:Polaris', 'p:orion', 'p:saptarshi'], focus: 'p:saptarshi', cache: {} };
-try { const h = JSON.parse(localStorage.getItem('akash-horizon') || 'null'); if (h?.ids?.length) Object.assign(hz, { ids: h.ids, focus: h.focus }); } catch { /* ignore */ }
-const hzSave = () => { try { localStorage.setItem('akash-horizon', JSON.stringify({ ids: hz.ids, focus: hz.focus })); } catch { /* ignore */ } };
+try { const h = JSON.parse(localStorage.getItem('akash-horizon') || 'null'); if (h?.ids?.length) Object.assign(hz, { ids: h.ids, focus: h.focus, infoClosed: !!h.infoClosed }); } catch { /* ignore */ }
+const hzSave = () => { try { localStorage.setItem('akash-horizon', JSON.stringify({ ids: hz.ids, focus: hz.focus, infoClosed: !!hz.infoClosed })); } catch { /* ignore */ } };
 function hzTarget(id) {
   const k = id[0], v = id.slice(2);
   if (k === 'b') { const b = BODIES.find(x => x.key === v); return b && { id, name: b.name, color: b.color, tg: { kind: 'body', key: v } }; }
@@ -275,10 +284,10 @@ function hzExplain(t) {
   const short = h.alt > 0
     ? `${Math.round(h.alt)}° up in the ${where}${cr.neverSets ? ' · never sets here' : cr.set ? ` · sets ${hm(cr.set)}` : ''}`
     : `${Math.round(-h.alt)}° below, in the ${where} · ${cr.neverRises ? 'never rises from here' : cr.rise ? `rises ${hm(cr.rise)}` : 'not up in the next day'}`;
-  $('hzInfo').innerHTML = `<b class="${h.alt > 0 ? 'up' : 'dn'}">${t.short || t.name} · ${h.alt > 0 ? 'above' : 'below'} horizon</b><span>${short}</span><em>Why? ↓</em>`;
+  $('hzInfoTxt').innerHTML = `<b class="${h.alt > 0 ? 'up' : 'dn'}">${t.short || t.name} · ${h.alt > 0 ? 'above' : 'below'} horizon</b><span>${short} <em>Why? ↓</em></span>`;
   $('hzCard').innerHTML = `<h2>Your horizon: ${t.name}</h2><p class="hz-why">${s.replace(/<b>.*?<\/b><span>/, '').replace('</span>', '')}</p>
     <p class="small">The coloured circle in the view is its path over 24 hours: bright where it is above your ground, dashed where it is under it. Every star’s circle turns around Earth’s axis (the gold dashed line), which points at the North Star — so the North Star hardly moves, stars near it never set, and stars far to the south only skim your horizon or never clear it.</p>
-    <p class="small hint">Tap a name along the bottom of the view to switch; “+ Add” puts any planet, star pattern or bright star in. Drag to turn the view.</p>`;
+    <p class="small hint">Tap a name along the bottom of the view to switch; “+ Add” puts any planet, star pattern or bright star in. One finger turns the view; two fingers move it around and pinch to zoom (mouse: right-drag moves). ⟲ Reset brings it back; ✕ on the top note hides it.</p>`;
 }
 
 // ---------------- panel ----------------

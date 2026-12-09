@@ -29,7 +29,7 @@ export class HorizonView {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x040810);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 8, maxDistance: 60 });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: true, screenSpacePanning: true, minDistance: 8, maxDistance: 60 });
     this._build(); this.resize(); this.aim(200);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el);
     const loop = () => { if (!this.el.hidden) { this.controls.update(); this.renderer.render(this.scene, this.camera); } this.raf = requestAnimationFrame(loop); };
@@ -119,7 +119,7 @@ export class HorizonView {
   // Look across the horizon towards a direction (camera stands on the opposite side, a little above the ground).
   aim(az) {
     const back = hor2v(az + 180, 9, R * (this.camera.aspect < 1 ? 3.2 : 2.7));
-    this.camera.position.copy(back); this.controls.target.set(0, -1.8, 0);
+    this.camera.position.copy(back); this.controls.target.set(0, this.camera.aspect < 1 ? 1.2 : -0.6, 0); // portrait: scene sits lower, clear of the note at the top
     this.groundL.position.copy(hor2v(az + 90, -50, R * 1.02)); this.camera.lookAt(this.controls.target);
   }
   resize() {
