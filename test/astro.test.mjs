@@ -59,6 +59,28 @@ const altSpace = Math.asin(dot(sunDir, sp.you)) * 180 / Math.PI, altSky = C.bodi
 ok(Math.abs(altSpace - altSky) < 0.6, `Sun height from space geometry ${altSpace.toFixed(2)}° vs sky ${altSky.toFixed(2)}° (sky adds refraction)`);
 ok(dot(sp.pole, sp.polaris) > Math.cos(1 * Math.PI / 180), 'Earth’s axis points within 1° of Polaris');
 
+// 7. Star patterns (Orion, Saptarshi): catalogue values, pointer stars, season, and sky position.
+const { readFileSync } = await import('fs');
+const sky = JSON.parse(readFileSync(new URL('../data/sky.json', import.meta.url)));
+let worstCat = 0;
+for (const p of Object.values(C.PATTERNS)) for (const s of p.stars) {
+  const m = sky.stars.reduce((b, x) => { const d = Math.hypot((x[0] - s[2]) * Math.cos(s[3] * Math.PI / 180), x[1] - s[3]); return d < b[0] ? [d, x] : b; }, [9, null]);
+  worstCat = Math.max(worstCat, m[0], Math.abs(m[1][2] - s[4]));
+}
+ok(worstCat < 0.002, `All 16 pattern stars match the Hipparcos catalogue (worst ${worstCat.toFixed(4)})`);
+const u = (ra, dec) => [Math.cos(dec * Math.PI / 180) * Math.cos(ra * Math.PI / 180), Math.cos(dec * Math.PI / 180) * Math.sin(ra * Math.PI / 180), Math.sin(dec * Math.PI / 180)];
+const S = C.PATTERNS.saptarshi.stars, n = cross(u(S[1][2], S[1][3]), u(S[0][2], S[0][3])), nn = Math.hypot(...n);
+const offLine = Math.abs(Math.asin(dot(n, u(C.POLARIS.ra, C.POLARIS.dec)) / nn)) * 180 / Math.PI;
+ok(offLine < 3, `Pointer stars (Merak → Dubhe) line runs ${offLine.toFixed(2)}° from Polaris`);
+const junSep = C.spaceAt(Date.UTC(2026, 5, 15), lat, lon).patterns.orion.sunSep, decSep = C.spaceAt(Date.UTC(2026, 11, 15), lat, lon).patterns.orion.sunSep;
+ok(junSep < 25 && decSep > 150, `Orion behind the Sun in June (${junSep.toFixed(0)}°), opposite it in December (${decSep.toFixed(0)}°)`);
+{
+  const t2 = Date.UTC(2026, 11, 9, 17, 30), c = C.patternSky('orion', t2, lat, lon), tt = Astronomy.MakeTime(new Date(t2));
+  Astronomy.DefineStar(Astronomy.Body.Star2, c.ra / 15, c.dec, 1000);
+  const eq = Astronomy.Equator(Astronomy.Body.Star2, tt, o, true, false), ref = Astronomy.Horizon(tt, o, eq.ra, eq.dec, 'normal');
+  ok(Math.abs(ref.altitude - c.alt) < 0.02 && c.alt > 45, `Orion at 11 pm IST, 9 Dec, Kolkata: ${c.alt.toFixed(1)}° up in the ${C.dirWord(c.az)} (reference ${ref.altitude.toFixed(1)}°)`);
+}
+
 console.log('Moon now:', mi.name, (mi.frac * 100).toFixed(0) + '% lit', '| Venus:', C.venusInfo(ms));
 console.table(C.bodiesAt(ms, lat, lon).map(b => ({ b: b.name, az: b.az.toFixed(1), alt: b.alt.toFixed(1), mag: b.mag?.toFixed(1) })));
 if (fail) { console.error(fail, 'astro checks failed'); process.exit(1); }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { SkyView } from './astrosky.js';
 import { SpaceView } from './astrospace.js';
-import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, zonedToUtc, POLARIS } from './astro-core.js';
+import { bodiesAt, eqjToHor, raDecToHor, moonInfo, moonLitAngle, venusInfo, riseSet, sunCross, spaceAt, dirWord, dirShort, heightWord, litWord, moonHidden, zonedToUtc, POLARIS, PATTERNS, patternSky } from './astro-core.js';
 import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -96,12 +96,22 @@ function setView(v) {
   hideCaption(); render(true);
 }
 document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+const SPACE_BTNS = { wide: 'wideBtn', close: 'closeBtn', saptarshi: 'saptBtn', orion: 'orionBtn' };
+const PAT_SHORT = {
+  saptarshi: 'Seven rishis. The dashed line from Pulaha through Kratu points to the North Star.',
+  orion: 'Find the 3 belt stars first: orange Betelgeuse above them, blue-white Rigel below.',
+};
+const PAT_FACTS = {
+  saptarshi: 'Seven rishis: Kratu (Dubhe), Pulaha (Merak), Pulastya (Phecda), Atri (Megrez), Angiras (Alioth), Vasishtha (Mizar) and Marichi (Alkaid). Look closely at Vasishtha: the faint star touching it is Arundhati — a classic eyesight test. Draw a line from Pulaha through Kratu and carry it on about five times that gap: it lands on the North Star.',
+  orion: 'Kalpurush, the hunter. Find the three stars in a row (his belt) first. Above it: orange-red Betelgeuse (Ardra nakshatra), a dying giant star. Below it: blue-white Rigel. Follow the belt down-left to Sirius, the brightest star. Best in winter evenings: in June it is behind the Sun.',
+};
 function setSpaceMode(m, fromUser) {
-  $('wideBtn').setAttribute('aria-pressed', String(m === 'wide')); $('closeBtn').setAttribute('aria-pressed', String(m === 'close'));
+  for (const [k, id] of Object.entries(SPACE_BTNS)) $(id).setAttribute('aria-pressed', String(m === k));
   if (!fromUser) space.setMode(m);
+  if (PATTERNS[m] && !fromUser) { const p = PATTERNS[m], sp = cache.space?.patterns?.[m]; caption(`<b>${p.name} (${p.en}, ${p.bn})</b><span>${sp && sp.sunSep < 25 ? 'Behind the Sun as seen from Earth right now, so hidden in daylight. ' : ''}${PAT_SHORT[m]} More in “In space right now” below.</span>`); }
+  else if (!fromUser) hideCaption();
 }
-$('wideBtn').addEventListener('click', () => setSpaceMode('wide'));
-$('closeBtn').addEventListener('click', () => setSpaceMode('close'));
+for (const [k, id] of Object.entries(SPACE_BTNS)) $(id).addEventListener('click', () => setSpaceMode(k));
 $('linesBtn').addEventListener('click', () => { const on = $('linesBtn').getAttribute('aria-pressed') !== 'true'; $('linesBtn').setAttribute('aria-pressed', String(on)); sky.setLines(on); });
 $('zoomIn').addEventListener('click', () => sky.zoom(0.8)); $('zoomOut').addEventListener('click', () => sky.zoom(1.25));
 $('skyQ').addEventListener('change', () => { st.lim = +$('skyQ').value; sky.setLimit(st.lim); setPlace({}); });
@@ -225,6 +235,11 @@ function panel() {
     row(moon, 'Moon', `${dirWord(moon.az)} (${Math.round(moon.az)}°), ${heightWord(moon.alt)} · ${riseSetText('Moon')}`, '#e9e5da'),
     row(ven, 'Venus', `${dirWord(ven.az)} (${Math.round(ven.az)}°), ${heightWord(ven.alt)} · ${riseSetText('Venus')} · ${vi.side === 'morning' ? 'morning star (look east before sunrise)' : 'evening star (look west after sunset)'}, ${Math.round(vi.elong)}° from the Sun`, '#fff3c8'),
     row(polB, 'North Star (Polaris)', pol.alt > 0 ? `Due north, ${heightWord(pol.alt)}. Stays in the same spot all night, every night.` : 'Never visible from the southern half of Earth.', '#ffd77a'),
+    ...Object.keys(PATTERNS).map(k => {
+      const p = PATTERNS[k], x = patternSky(k, st.ms, st.lat, st.lon), b = { key: 'pattern', az: x.az, alt: x.alt, mag: 2 };
+      const when = x.alt >= 10 ? `${dirWord(x.az)} (${Math.round(x.az)}°), ${heightWord(x.alt)}` : x.never ? `Too far ${x.dec > 0 ? 'north' : 'south'} to rise well from here` : `Low or below the horizon now; well up from about ${hm(x.next)}`;
+      return row(b, `${p.name} (${p.en})`, `${when} · ${k === 'saptarshi' ? 'seven stars shaped like a ladle' : 'look for three stars in a row'}`, p.color);
+    }),
   ].join('') + `<li><button type="button" data-space="1"><span class="dot" style="background:radial-gradient(circle at 35% 35%,#7fc3ff,#1a5a9a)"></span><span><b>Earth</b><small>You are standing on it. Open Space view to see where you are on it right now and which way it is turned.</small></span><span class="st up">Space view</span></button></li>`;
   // other bright things up now
   const items = [];
@@ -244,6 +259,7 @@ function panel() {
     <dt>Earth → Sun</dt><dd>${(dE * 149.5978707).toFixed(1)} million km (${dE.toFixed(3)} AU). Light takes ${(dE * 499.005 / 60).toFixed(1)} min.</dd>
     <dt>Earth → Moon</dt><dd>${Math.round(dM).toLocaleString('en-IN')} km (centre to centre)</dd>
     <dt>Earth → Venus</dt><dd>${(dV * 149.5978707).toFixed(0)} million km · on the ${vi.side === 'morning' ? 'morning (west)' : 'evening (east)'} side of the Sun</dd>
+    ${Object.entries(PATTERNS).map(([k, p]) => { const x = sp.patterns[k]; return `<dt>${p.name} (${p.en}, ${p.bn})</dt><dd>${x.sunSep < 25 ? 'Behind the Sun as seen from Earth now — hidden in daylight for a few weeks. ' : x.sunSep > 120 ? 'On the far side of Earth from the Sun now, so it is up at night this season. ' : ''}${PAT_FACTS[k]}</dd>`; }).join('')}
     <dt>Your sky</dt><dd>${sun.alt > 0 ? 'Daytime: your side of Earth faces the Sun.' : sun.alt > -12 ? 'Twilight: the Sun is just below your horizon.' : `Night: Earth is between you and the Sun. Dark enough for stars from about ${hm(cache.dark)}.`}</dd></dl>`;
 }
 for (const id of ['lookList', 'brightList']) $(id).addEventListener('click', e => {

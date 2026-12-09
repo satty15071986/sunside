@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { landTexture, ll2v } from './earth.js';
 import { label } from './astrosky.js';
-import { orbitPoints } from './astro-core.js';
+import { orbitPoints, PATTERNS } from './astro-core.js';
 
 const AU = 7, SUN_R = 0.9, EARTH_R = 0.36, MOON_D = 1.35, MOON_R = 0.1, VENUS_R = 0.34, MOON_MEAN = 0.002570;
 // ecliptic (x, y, z) -> three.js (x, z, -y): ecliptic north is up
@@ -29,6 +29,17 @@ function starTex() {
   g.closePath(); g.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const sl = (t, o) => { const l = label(t, o); l.center.set(0.5, 0); return l; };
+function dotTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.3, 'rgba(255,255,255,.85)'); grd.addColorStop(0.6, 'rgba(255,255,255,.2)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+}
+const bvColor = bv => bv > 1 ? 0xffb87a : bv > 0.5 ? 0xfff0d0 : bv > 0 ? 0xf4f6ff : 0xcfe0ff;
+// Star patterns sit on a "sky sphere" PAT_D around Earth, in their real directions. Stars are hundreds of
+// light-years away, so only the direction means anything – the same from anywhere on Earth or its orbit.
+const PAT_D = 3, PAT_D_CLOSE = 1.15, NAME_GAP = 34; // px: star names show only when the stars are at least this far apart on screen
+const slerp = (a, b, t) => { const w = Math.acos(Math.min(1, a.dot(b))), s = Math.sin(w); return a.clone().multiplyScalar(Math.sin((1 - t) * w) / s).add(b.clone().multiplyScalar(Math.sin(t * w) / s)); };
 
 export class SpaceView {
   constructor(el) {
@@ -87,7 +98,80 @@ export class SpaceView {
     this.polStar.scale.setScalar(0.6); this.polStar.visible = false; s.add(this.polStar);
     this.polL = sl('Polaris (North Star) – this way', { size: 22, color: '#ffe2a0', bg: 'rgba(40,28,0,.7)' }); this.polL.visible = false; s.add(this.polL);
     this.orbitGroup = new THREE.Group(); s.add(this.orbitGroup);
+    this._buildPatterns();
     try { this.earthMat.map = await landTexture(Math.min(this.renderer.capabilities.maxTextureSize, 4096)); this.earthMat.color.set(0xffffff); this.earthMat.needsUpdate = true; } catch (e) { console.warn(e); }
+  }
+
+  _buildPatterns() {
+    const tex = dotTex(); this.pats = {};
+    for (const [k, p] of Object.entries(PATTERNS)) {
+      const g = new THREE.Group(); this.scene.add(g);
+      const stars = p.stars.map(st => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: bvColor(st[5]), transparent: true, depthWrite: false, sizeAttenuation: false, blending: THREE.AdditiveBlending }));
+        sp.scale.setScalar(Math.max(0.011, 0.03 - st[4] * 0.0055)); g.add(sp); return sp;
+      });
+      const segs = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: p.color, transparent: true, opacity: 0.55 })); g.add(segs);
+      const ray = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: p.color, transparent: true, opacity: 0.25, dashSize: 0.08, gapSize: 0.08 })); g.add(ray);
+      const title = sl(`${p.name} (${p.en})`, { size: 22, color: p.color, bg: 'rgba(5,12,24,.65)' }); g.add(title);
+      const names = p.stars.map((st, i) => {
+        if (!st[0]) return null;
+        const l = label(st[0], { size: 22, color: '#eaf1ff', bg: 'rgba(5,12,24,.6)', below: false }); l.scale.multiplyScalar(0.8); l.visible = false; l.userData.i = i; g.add(l); return l;
+      }).filter(Boolean);
+      let pointer = null;
+      if (p.pointers) { pointer = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffd77a, transparent: true, opacity: 0.7, dashSize: 0.06, gapSize: 0.06 })); pointer.visible = false; g.add(pointer); }
+      this.pats[k] = { p, g, stars, segs, ray, title, names, pointer, showNames: false };
+    }
+  }
+  // Place the patterns around Earth for the current mode; dim and re-title one that is behind the Sun.
+  _placePatterns(sp) {
+    if (!this.pats || !sp.patterns) return;
+    const D = this.mode === 'close' || (this.mode === 'free' && this.patD === PAT_D_CLOSE) ? PAT_D_CLOSE : PAT_D; this.patD = D;
+    for (const [k, o] of Object.entries(this.pats)) {
+      const d = sp.patterns[k], pts = d.dirs.map(v => cv(v).normalize().multiplyScalar(D).add(this.E));
+      o.pts = pts; o.centre = cv(d.centre).normalize();
+      pts.forEach((v, i) => o.stars[i].position.copy(v));
+      o.segs.geometry.setFromPoints(o.p.lines.flatMap(([a, b]) => [pts[a], pts[b]]));
+      const r0 = this.E.clone().add(o.centre.clone().multiplyScalar(EARTH_R * 1.1)), r1 = this.E.clone().add(o.centre.clone().multiplyScalar(D * 0.93));
+      o.ray.geometry.setFromPoints([r0, r1]); o.ray.computeLineDistances();
+      const hidden = d.sunSep < 25, dim = hidden ? 0.4 : 1;
+      o.stars.forEach(s => { s.material.opacity = dim; }); o.segs.material.opacity = 0.55 * dim;
+      if (o.hidden !== hidden) {
+        o.hidden = hidden; o.g.remove(o.title); o.title.material.map.dispose(); o.title.material.dispose();
+        o.title = sl(hidden ? `${o.p.name} – behind the Sun now` : `${o.p.name} (${o.p.en})`, { size: 22, color: hidden ? '#9aa6b8' : o.p.color, bg: 'rgba(5,12,24,.65)' }); o.g.add(o.title);
+      }
+      // Saptarshi's title goes under the ladle, because the North Star label sits just above it
+      const below = k === 'saptarshi', yEdge = pts.reduce((m, v) => below ? Math.min(m, v.y) : Math.max(m, v.y), below ? Infinity : -Infinity);
+      o.title.position.copy(o.centre).multiplyScalar(D).add(this.E); o.title.position.y = yEdge + (below ? -0.08 : 0.06) * D / PAT_D;
+      o.title.center.set(0.5, below ? 1 : 0);
+      o.names.forEach(l => l.position.copy(pts[l.userData.i]));
+      if (o.pointer) { // Merak → Dubhe, carried on to the North Star
+        const [a, b] = o.p.pointers, dB = cv(d.dirs[b]).normalize(), P = cv(sp.polaris).normalize(), arc = [pts[a]];
+        for (let i = 0; i <= 24; i++) arc.push(slerp(dB, P, i / 24 * 0.94).multiplyScalar(D).add(this.E));
+        o.pointer.geometry.setFromPoints(arc); o.pointer.computeLineDistances();
+      }
+    }
+  }
+  // Every frame: show star names only where they will not overlap, and put each name on the outer side of its star.
+  _patternNames() {
+    if (!this.pats) return;
+    const w = this.el.clientWidth, h = this.el.clientHeight; this.camera.updateMatrixWorld();
+    const scr = v => { const q = v.clone().project(this.camera); return [(q.x + 1) / 2 * w, (1 - q.y) / 2 * h, q.z]; };
+    for (const o of Object.values(this.pats)) {
+      if (!o.pts) continue;
+      const s = o.names.map(l => scr(o.pts[l.userData.i]));
+      let gap = Infinity;
+      for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) gap = Math.min(gap, Math.hypot(s[i][0] - s[j][0], s[i][1] - s[j][1]));
+      const inView = s.some(p => p[2] < 1 && p[0] > 0 && p[0] < w && p[1] > 0 && p[1] < h);
+      o.showNames = inView && gap >= NAME_GAP && !o.hidden;
+      const cx = s.reduce((a, p) => a + p[0], 0) / s.length;
+      o.names.forEach((l, i) => {
+        l.visible = o.showNames;
+        if (o.p.stars[l.userData.i][0].startsWith('Belt')) l.center.set(0.5, 1.6); // under the belt
+        else l.center.set(s[i][0] >= cx ? -0.08 : 1.08, 0.5);
+      });
+      if (o.pointer) o.pointer.visible = o.showNames;
+      o.title.visible = !o.showNames && this.patD !== PAT_D_CLOSE; // star names replace the title; no titles in the crowded Earth & Moon view
+    }
   }
 
   _orbits(ms) {
@@ -151,6 +235,7 @@ export class SpaceView {
       const sp2 = this.polStar.clone(); sp2.material = this.polStar.material.clone(); sp2.material.opacity = 0.55; sp2.userData.sharedMap = true; sp2.scale.multiplyScalar(0.6);
       sp2.position.copy(p.clone().add(P.clone().multiplyScalar(1.4))); this.dyn.add(sp2);
     }
+    this._placePatterns(sp);
     this._placeCamera(this.firstDone ? 0 : 1); this.firstDone = true;
   }
   setPlace(lat, lon) { this.lat = lat; this.lon = lon; }
@@ -167,6 +252,17 @@ export class SpaceView {
     } else if (this.mode === 'close') {
       target = E.clone();
       pos = E.clone().add(toSun.clone().multiplyScalar(1.1)).add(side.clone().multiplyScalar(1.0)).add(up.clone().multiplyScalar(2.4)).sub(E).normalize().multiplyScalar(this.camera.aspect < 1 ? 4.2 : 3.2).add(E);
+    } else if (this.pats?.[this.mode]?.pts) {
+      // look out from beside Earth at one star pattern, far enough back to fit it (and the North Star for Saptarshi)
+      const o = this.pats[this.mode], pts = [...o.pts];
+      if (this.mode === 'saptarshi' && this.camera.aspect > 1.2) pts.push(this.polStar.position.clone()); // room for the North Star on wide screens
+      const c = pts.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+      const r = Math.max(...pts.map(v => v.distanceTo(c)));
+      const vf = this.camera.fov / 2 * Math.PI / 180, hf = Math.atan(Math.tan(vf) * this.camera.aspect);
+      const dist = r / Math.sin(Math.min(vf, hf)) * (this.camera.aspect < 1.2 && this.mode === 'orion' ? 1.75 : 1.3); // margin for the toolbar above and the caption below
+      const tdir = c.clone().sub(E).normalize(), off = tdir.clone().cross(up).normalize();
+      const view = tdir.clone().add(off.multiplyScalar(0.22)).normalize();
+      target = c; pos = c.clone().sub(view.multiplyScalar(dist));
     } else return;
     if (k >= 1) { this.camera.position.copy(pos); this.controls.target.copy(target); }
     else { this.camera.position.lerp(pos, 0.08); this.controls.target.lerp(target, 0.08); }
@@ -181,6 +277,7 @@ export class SpaceView {
     if (this.mode === 'free') this.controls.update(); else this._placeCamera(0);
     const near = this.E ? this.camera.position.distanceTo(this.E) < 7 : false;
     for (const o of this.closeOnly || []) o.visible = near;
+    this._patternNames();
     this.renderer.render(this.scene, this.camera);
   }
 }

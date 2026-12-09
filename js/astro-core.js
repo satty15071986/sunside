@@ -17,6 +17,49 @@ export const BODIES = [
 ];
 export const POLARIS = { ra: 37.9545, dec: 89.2641, mag: 1.97 }; // J2000, Hipparcos
 
+// Star patterns shown in Space view. J2000 RA/Dec, magnitude and B–V from Hipparcos (same values as data/sky.json).
+// Each star: [label on screen or '' (no label), western name, ra, dec, mag, bv]. `lines` join stars by index.
+export const PATTERNS = {
+  saptarshi: {
+    name: 'Saptarshi', en: 'Big Dipper', bn: 'সপ্তর্ষিমণ্ডল', color: '#9fc4ff',
+    stars: [
+      ['Kratu', 'Dubhe', 165.932, 61.751, 1.81, 1.06], ['Pulaha', 'Merak', 165.4603, 56.3824, 2.34, 0.03],
+      ['Pulastya', 'Phecda', 178.4577, 53.6948, 2.41, 0.04], ['Atri', 'Megrez', 183.8565, 57.0326, 3.32, 0.08],
+      ['Angiras', 'Alioth', 193.5073, 55.9598, 1.76, -0.02], ['Vasishtha + Arundhati', 'Mizar + Alcor', 200.9814, 54.9254, 2.23, 0.06],
+      ['Marichi', 'Alkaid', 206.8852, 49.3133, 1.85, -0.1], ['', 'Alcor', 201.3064, 54.988, 3.99, 0.17],
+    ],
+    lines: [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 5], [5, 6]],
+    pointers: [1, 0], // Merak → Dubhe, carried on about 5× their gap, lands on the North Star
+  },
+  orion: {
+    name: 'Orion', en: 'Kalpurush', bn: 'কালপুরুষ', color: '#ffc9a0',
+    stars: [
+      ['Betelgeuse (Ardra)', 'Betelgeuse', 88.7929, 7.4071, 0.45, 1.5], ['Rigel', 'Rigel', 78.6345, -8.2016, 0.18, -0.03],
+      ['Bellatrix', 'Bellatrix', 81.2828, 6.3497, 1.64, -0.22], ['', 'Mintaka', 83.0017, -0.2991, 2.25, -0.17],
+      ['Belt: 3 stars in a row', 'Alnilam', 84.0534, -1.2019, 1.69, -0.18], ['', 'Alnitak', 85.1897, -1.9426, 1.74, -0.2],
+      ['Saiph', 'Saiph', 86.9391, -9.6696, 2.07, -0.17], ['', 'Meissa', 83.7845, 9.9342, 3.39, -0.16],
+    ],
+    lines: [[7, 0], [7, 2], [0, 5], [2, 3], [3, 4], [4, 5], [5, 6], [3, 1]],
+  },
+};
+const raDecUnit = (ra, dec) => { const r = ra * RAD, d = dec * RAD; return [Math.cos(d) * Math.cos(r), Math.cos(d) * Math.sin(r), Math.sin(d)]; };
+// Middle of a pattern as J2000 RA/Dec (mean of its star directions).
+export function patternCentre(key) {
+  const s = PATTERNS[key].stars.map(x => raDecUnit(x[2], x[3])).reduce((a, b) => a.map((v, i) => v + b[i]));
+  const n = Math.hypot(...s);
+  return { ra: (Math.atan2(s[1], s[0]) * DEG + 360) % 360, dec: Math.asin(s[2] / n) * DEG };
+}
+// Where a pattern is in your sky now, and when it is next well up (centre ≥ 10°) if it is low now.
+export function patternSky(key, ms, lat, lon) {
+  const c = patternCentre(key), h = raDecToHor(eqjToHor(ms, lat, lon), c.ra, c.dec);
+  let next = null, never = true;
+  for (let i = 1; i <= 144; i++) { // next 24 h in 10-minute steps
+    const t = ms + i * 600000, x = raDecToHor(eqjToHor(t, lat, lon), c.ra, c.dec);
+    if (x.alt >= 10) { never = false; if (next == null && h.alt < 10) next = t; if (h.alt >= 10) break; }
+  }
+  return { ...c, az: h.az, alt: h.alt, next, never };
+}
+
 const obsOf = (lat, lon) => new (A().Observer)(lat, lon, 0);
 const T = ms => A().MakeTime(new Date(ms));
 
@@ -116,7 +159,15 @@ export function spaceAt(ms, lat, lon) {
   const you = ov(lat, lon);
   const pr = POLARIS.ra * RAD, pd = POLARIS.dec * RAD;
   const polaris = ecl(new (A().Vector)(Math.cos(pd) * Math.cos(pr), Math.cos(pd) * Math.sin(pr), Math.sin(pd), t));
-  return { earth, venus, moon, lon0, lon90, pole, you, polaris };
+  // Star patterns: directions only (stars are hundreds of light-years away). sunSep = angle from the Sun as seen from Earth.
+  const sunDir = unit(earth.map(x => -x)), patterns = {};
+  for (const [k, p] of Object.entries(PATTERNS)) {
+    const dirs = p.stars.map(s => ecl(new (A().Vector)(...raDecUnit(s[2], s[3]), t)));
+    const c = patternCentre(k), centre = ecl(new (A().Vector)(...raDecUnit(c.ra, c.dec), t));
+    const sunSep = Math.acos(Math.max(-1, Math.min(1, centre.reduce((a, v, i) => a + v * sunDir[i], 0)))) * DEG;
+    patterns[k] = { dirs, centre, sunSep };
+  }
+  return { earth, venus, moon, lon0, lon90, pole, you, polaris, patterns };
 }
 export function orbitPoints(key, ms, days, n) {
   const toEcl = A().Rotation_EQJ_ECL(), pts = [];
