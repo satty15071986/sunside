@@ -6,7 +6,7 @@
     "url": "https://satty15071986.github.io/sunside/",
     "errorPath": "index.html"
   },
-  "appendUserAgent": "SunSideApp/1.1.0",
+  "appendUserAgent": "SunSideApp/1.1.1",
   "backgroundColor": "#050b15",
   "android": { "allowMixedContent": false }
 }
