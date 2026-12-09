@@ -94,6 +94,15 @@ ok(junSep < 25 && decSep > 150, `Orion behind the Sun in June (${junSep.toFixed(
   ok(Math.max(...path.map(p => p.alt)) - Math.min(...path.map(p => p.alt)) < 1.6, 'Polaris’s daily circle is tiny (stays at your latitude)');
 }
 
+// 9. The three version marks must match, or the app's "always load the newest" check would reload in a loop or miss updates.
+{
+  const { readFileSync } = await import('fs');
+  const vjs = readFileSync(new URL('../js/version.js', import.meta.url), 'utf8').match(/'v([\d.]+)/)[1];
+  const vjson = JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).web;
+  const vhtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8').match(/name="akash-web" content="([\d.]+)"/)[1];
+  ok(vjs === vjson && vjson === vhtml, `Version marks match: js/version.js ${vjs}, version.json ${vjson}, index.html ${vhtml}`);
+}
+
 console.log('Moon now:', mi.name, (mi.frac * 100).toFixed(0) + '% lit', '| Venus:', C.venusInfo(ms));
 console.table(C.bodiesAt(ms, lat, lon).map(b => ({ b: b.name, az: b.az.toFixed(1), alt: b.alt.toFixed(1), mag: b.mag?.toFixed(1) })));
 if (fail) { console.error(fail, 'astro checks failed'); process.exit(1); }

@@ -12,7 +12,25 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="astro.css">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+<meta name="akash-web" content="2.2.2">
+<script>
+// Always run the newest version. GitHub Pages lets phones reuse files for up to 10 minutes, so on every open we ask
+// version.json (never cached) which version is live. If this page is older, reload it under a new address (?v=…),
+// which skips the saved copy; then load the code and styles with ?v=… too, so page, styles and code always match.
+(async () => {
+  const mine = document.querySelector('meta[name=akash-web]').content;
+  let live = '';
+  try { live = (await (await fetch('version.json', { cache: 'no-store' })).json()).web || ''; } catch { /* offline: use what we have */ }
+  const url = new URL(location.href);
+  if (live && live !== mine && url.searchParams.get('v') !== live) { url.searchParams.set('v', live); location.replace(url); return; }
+  const q = '?v=' + encodeURIComponent(mine), imports = { three: './vendor/three.module.min.js', 'three/addons/': './vendor/addons/' };
+  for (const f of ['astro', 'astrosky', 'astrospace', 'astrohorizon', 'earth', 'astro-core', 'version']) imports[`./js/${f}.js`] = `./js/${f}.js${q}`;
+  const map = document.createElement('script'); map.type = 'importmap'; map.textContent = JSON.stringify({ imports }); document.head.append(map);
+  for (const c of ['style.css', 'astro.css']) { const l = document.querySelector(`link[href="${c}"]`); if (l) l.href = c + q; }
+  const go = () => { const m = document.createElement('script'); m.type = 'module'; m.src = './js/astro.js' + q; document.body.append(m); };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
+})();
+</script>
 <script src="vendor/astronomy.min.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-geo.min.js"></script>
@@ -115,6 +133,5 @@
     <footer class="foot">Astronomy Engine © Don Cross (MIT) · Stars: Hipparcos via d3-celestial © Olaf Frohn · Place names: Photon, © OpenStreetMap contributors · <span id="ver"></span></footer>
   </section>
 </div>
-<script type="module" src="js/astro.js"></script>
 </body>
 </html>
