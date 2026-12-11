@@ -104,19 +104,27 @@ function setView(v) {
 function showView(v) {
   st.view = v;
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
-  $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; $('spaceNote').hidden = v !== 'space'; $('horizon').hidden = v !== 'horizon';
+  $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; spaceNoteShow(); $('horizon').hidden = v !== 'horizon';
   document.querySelectorAll('.hz').forEach(e => { e.hidden = v !== 'horizon'; }); $('stage').classList.toggle('hz-on', v === 'horizon');
   if (v === 'horizon' && !horizon) { horizon = new HorizonView($('horizon')); hzStrip(); }
   if (v === 'horizon') horizon.resize();
   document.querySelectorAll('.sk').forEach(e => { e.hidden = v !== 'sky'; });
   document.querySelectorAll('.sp').forEach(e => { e.hidden = v !== 'space'; });
-  if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); space.onFly = on => { $('spaceNote').style.visibility = on ? 'hidden' : ''; }; }
+  if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); space.onFly = on => { $('spaceNote').style.visibility = $('spaceNoteTools').style.visibility = on ? 'hidden' : ''; }; }
   if (v === 'space') { space.resize(); } else sky.resize();
   if (v !== 'sky' && sky.compass) setCompass(false);
   hideCaption(); render(true);
   if (v === 'horizon') hzFocus(hz.focus, true);
   hzInfoShow();
 }
+// Space note: folded to an "ⓘ Info" button by default; remembered on the phone.
+let snOpen = false; try { snOpen = localStorage.getItem('akash-spacenote') === 'open'; } catch { /* ignore */ }
+function spaceNoteShow(open) {
+  if (open != null) { snOpen = open; try { localStorage.setItem('akash-spacenote', open ? 'open' : 'closed'); } catch { /* ignore */ } }
+  const on = st.view === 'space'; $('spaceNote').hidden = !on || !snOpen; $('spaceNoteTools').hidden = !on || snOpen;
+}
+$('spaceNoteClose').addEventListener('click', () => spaceNoteShow(false));
+$('spaceNoteOpen').addEventListener('click', () => spaceNoteShow(true));
 // The info note can be folded away so it does not cover the view; "ⓘ Info" brings it back.
 function hzInfoShow(open) {
   if (open != null) { hz.infoClosed = !open; hzSave(); }

@@ -49,3 +49,7 @@
 .hz-info .hz-close{border:0;background:none;color:#9fb0c6;font-size:15px;min-width:36px;min-height:36px;cursor:pointer}
 .hz-tools{position:absolute;right:12px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:545;display:flex;gap:6px}
 .hz-tools button{min-height:36px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(5,12,24,.78);color:#e6f0fb;font-weight:700;font-size:13px;padding:0 12px;cursor:pointer;backdrop-filter:blur(8px)}
+
+/* Space note folds away to an "ⓘ Info" button (v2.3.3), so it never covers the view unless asked for */
+.space-note .sn-x{float:right;margin:-4px -6px 4px 8px;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#e6f0fb;font-size:13px;cursor:pointer}
+.sn-tools{left:12px;right:auto;bottom:calc(12px + env(safe-area-inset-bottom))}

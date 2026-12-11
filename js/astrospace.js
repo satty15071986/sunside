@@ -377,7 +377,7 @@ export class SpaceView {
     for (const o of this.closeOnly || []) o.visible = near;
     if (this.closeOnly && this.anim) this.closeOnly[0].visible = true; // "You" stays labelled during a flight
     // during a flight the horizon is the star: stronger sheet and rim, no Polaris / pattern titles crowding the middle
-    if (this.sheet) { this.sheet.material.opacity = this.anim ? 0.7 : 0.32; this.rimLine.material.opacity = this.anim ? 0.85 : 0.3; }
+    if (this.sheet) { this.sheet.material.opacity = this.anim ? 0.7 : 0.14; this.rimLine.material.opacity = this.anim ? 0.85 : 0.3; }
     if (this.polL && this.E) this.polL.visible = !this.anim;
     this._patternNames();
     this.renderer.render(this.scene, this.camera);
