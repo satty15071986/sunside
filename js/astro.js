@@ -109,7 +109,7 @@ function showView(v) {
   if (v === 'horizon') horizon.resize();
   document.querySelectorAll('.sk').forEach(e => { e.hidden = v !== 'sky'; });
   document.querySelectorAll('.sp').forEach(e => { e.hidden = v !== 'space'; });
-  if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); }
+  if (v === 'space' && !space) { space = new SpaceView($('space')); space.onModeChange = m => setSpaceMode(m, true); space.onFly = on => { $('spaceNote').style.visibility = on ? 'hidden' : ''; }; }
   if (v === 'space') { space.resize(); } else sky.resize();
   if (v !== 'sky' && sky.compass) setCompass(false);
   hideCaption(); render(true);

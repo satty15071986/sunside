@@ -49,6 +49,7 @@ const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const bvColor =bv => bv > 1 ? 0xffb87a : bv > 0.5 ? 0xfff0d0 : bv > 0 ? 0xf4f6ff : 0xcfe0ff;
 // Star patterns sit on a "sky sphere" PAT_D around Earth, in their real directions. Stars are hundreds of
 // light-years away, so only the direction means anything – the same from anywhere on Earth or its orbit.
+const RIM = 7.4; // rim of the extended horizon sheet, about the Sun's distance (AU = 7)
 const PAT_D = 3, PAT_D_CLOSE = 1.15, NAME_GAP = 34; // px: star names show only when the stars are at least this far apart on screen
 const slerp = (a, b, t) => { const w = Math.acos(Math.min(1, a.dot(b))), s = Math.sin(w); return a.clone().multiplyScalar(Math.sin((1 - t) * w) / s).add(b.clone().multiplyScalar(Math.sin(t * w) / s)); };
 
@@ -93,6 +94,14 @@ export class SpaceView {
     // which is why the Sun can look "high" in this view yet be set where you stand
     const sheet = new THREE.Mesh(new THREE.CircleGeometry(9, 96), new THREE.MeshBasicMaterial({ map: sheetTex(), color: 0x6fd08a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
     sheet.renderOrder = -1; this.you.add(sheet); this.sheet = sheet;
+    const rim = []; for (let a = 0; a <= 360; a += 3) rim.push(new THREE.Vector3(RIM * Math.cos(a * Math.PI / 180), RIM * Math.sin(a * Math.PI / 180), 0));
+    this.rimLine = line(rim, 0x9df0b4, 0.3); this.you.add(this.rimLine);
+    // N/E/S/W on the rim of that sheet, about as far out as the Sun – the same place the Horizon view puts them
+    for (const [t, x, y] of [['N', 0, 1], ['E', 1, 0], ['S', 0, -1], ['W', -1, 0]]) {
+      this.you.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(x * RIM, y * RIM, 0)], t === 'N' ? 0xff8a8a : 0xffffff, 0.18));
+      const l = label(t, { size: 26, color: t === 'N' ? '#ff9b9b' : '#fff', bg: 'rgba(0,0,0,.55)', below: false }); l.scale.multiplyScalar(0.85);
+      l.position.set(x * RIM * 1.06, y * RIM * 1.06, 0); this.you.add(l);
+    }
     const ring = []; for (let a = 0; a <= 360; a += 6) ring.push(new THREE.Vector3(0.17 * Math.cos(a * Math.PI / 180), 0.17 * Math.sin(a * Math.PI / 180), 0)); this.you.add(line(ring, 0x9df0b4, 0.9));
     this.you.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0.34)], 0xffffff));
     const youL = sl('You', { size: 22, color: '#d9ffe4', bg: 'rgba(10,50,25,.75)' }); youL.position.set(0, 0, 0.36); this.you.add(youL); this.closeOnly = [youL];
@@ -185,7 +194,7 @@ export class SpaceView {
         else l.center.set(s[i][0] >= cx ? -0.08 : 1.08, 0.5);
       });
       if (o.pointer) o.pointer.visible = o.showNames;
-      o.title.visible = !o.showNames && this.patD !== PAT_D_CLOSE; // star names replace the title; no titles in the crowded Earth & Moon view
+      o.title.visible = !o.showNames && this.patD !== PAT_D_CLOSE && !this.anim; // star names replace the title; no titles in the crowded Earth & Moon view
     }
   }
 
@@ -269,15 +278,19 @@ export class SpaceView {
   }
   // The Horizon view's camera, in space: just behind and above you, facing `az`, your "straight up" pointing up.
   _youPose(az) {
+    // The Horizon view is a model: the sky is a dome of radius R around you and its camera stands 3.2 R (portrait) or
+    // 2.7 R (landscape) away, 9° above the ground. Here the Sun's distance plays the dome (N/E/S/W sit on the RIM), so the
+    // camera stands the same number of rims away, scaled for this view's narrower lens: things land on the same spots.
     const a = az * Math.PI / 180, fwd = this.northW.clone().multiplyScalar(Math.cos(a)).add(this.eastW.clone().multiplyScalar(Math.sin(a)));
-    const d = this.camera.aspect < 1 ? 0.62 : 0.52, el = 9 * Math.PI / 180;
+    const port = this.camera.aspect < 1, R = RIM, t = x => Math.tan(x / 2 * Math.PI / 180);
+    const d = (port ? 3.2 : 2.7) * R * t(port ? 68 : 50) / t(this.camera.fov), el = 9 * Math.PI / 180;
     const pos = this.youW.clone().add(fwd.clone().multiplyScalar(-d * Math.cos(el))).add(this.upW.clone().multiplyScalar(d * Math.sin(el)));
-    return { pos, target: this.youW.clone().add(this.upW.clone().multiplyScalar(0.02)), up: this.upW.clone() };
+    return { pos, target: this.youW.clone().add(this.upW.clone().multiplyScalar(R * (port ? 0.12 : -0.06))), up: this.upW.clone() };
   }
   // Smooth flight between two camera poses (each worked out fresh every frame, so it follows Earth if time is running).
   // The camera's "up" turns from your straight-up to the orbit's north (or back): that turn is Earth's tilt plus your latitude.
   _fly(fromFn, toFn, ms, done) {
-    this.anim = { fromFn, toFn, t0: null, ms, done }; // the clock starts on the first drawn frame, so slow phones still see the start
+    this.anim = { fromFn, toFn, t0: null, ms, done }; this.onFly?.(true); // the clock starts on the first drawn frame, so slow phones still see the start
   }
   _flyStep() {
     const A = this.anim; if (A.t0 == null) A.t0 = performance.now();
@@ -293,7 +306,7 @@ export class SpaceView {
     this.controls.target.copy(target);
     if (Math.abs(up.dot(this.camera.position.clone().sub(target).normalize())) < 0.995) this.camera.up.copy(up);
     this.camera.lookAt(target);
-    if (raw >= 1) { const done = A.done; this.anim = null; this.camera.up.set(0, 1, 0); done?.(); }
+    if (raw >= 1) { const done = A.done; this.anim = null; this.camera.up.set(0, 1, 0); this.onFly?.(false); done?.(); }
   }
   // Arriving from the Horizon view: start exactly where that view was looking, then pull back to Sun, Venus & Earth.
   flyOut(az) {
@@ -351,6 +364,10 @@ export class SpaceView {
     else if (this.mode === 'free') this.controls.update(); else this._placeCamera(0);
     const near = this.E ? this.camera.position.distanceTo(this.E) < 7 : false;
     for (const o of this.closeOnly || []) o.visible = near;
+    if (this.closeOnly && this.anim) this.closeOnly[0].visible = true; // "You" stays labelled during a flight
+    // during a flight the horizon is the star: stronger sheet and rim, no Polaris / pattern titles crowding the middle
+    if (this.sheet) { this.sheet.material.opacity = this.anim ? 0.7 : 0.32; this.rimLine.material.opacity = this.anim ? 0.85 : 0.3; }
+    if (this.polL && this.E) this.polL.visible = !this.anim;
     this._patternNames();
     this.renderer.render(this.scene, this.camera);
   }
