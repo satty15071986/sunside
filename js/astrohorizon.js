@@ -122,6 +122,12 @@ export class HorizonView {
     this.camera.position.copy(back); this.controls.target.set(0, this.camera.aspect < 1 ? 1.2 : -0.6, 0); // portrait: scene sits lower, clear of the note at the top
     this.groundL.position.copy(hor2v(az + 90, -50, R * 1.02)); this.camera.lookAt(this.controls.target);
   }
+  // Compass direction (degrees from North) the camera is looking towards, so the Space view can match it.
+  heading() {
+    const f = this.controls.target.clone().sub(this.camera.position);
+    if (Math.hypot(f.x, f.z) < 1e-6) return null;
+    return (Math.atan2(f.x, -f.z) / RAD + 360) % 360; // frame: x = East, z = South
+  }
   resize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.fov = w / h < 1 ? 68 : 50; this.camera.updateProjectionMatrix();

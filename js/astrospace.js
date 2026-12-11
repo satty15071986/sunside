@@ -35,7 +35,18 @@ function dotTex() {
   grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.3, 'rgba(255,255,255,.85)'); grd.addColorStop(0.6, 'rgba(255,255,255,.2)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 }
-const bvColor = bv => bv > 1 ? 0xffb87a : bv > 0.5 ? 0xfff0d0 : bv > 0 ? 0xf4f6ff : 0xcfe0ff;
+// soft disc: solid near the middle, fading to nothing at the edge, with a few faint rings
+function sheetTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const grd = g.createRadialGradient(256, 256, 0, 256, 256, 256);
+  grd.addColorStop(0, 'rgba(255,255,255,.55)'); grd.addColorStop(0.5, 'rgba(255,255,255,.28)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;
+  for (const r of [60, 120, 180]) { g.globalAlpha = 1 - r / 256; g.beginPath(); g.arc(256, 256, r, 0, Math.PI * 2); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const bvColor =bv => bv > 1 ? 0xffb87a : bv > 0.5 ? 0xfff0d0 : bv > 0 ? 0xf4f6ff : 0xcfe0ff;
 // Star patterns sit on a "sky sphere" PAT_D around Earth, in their real directions. Stars are hundreds of
 // light-years away, so only the direction means anything – the same from anywhere on Earth or its orbit.
 const PAT_D = 3, PAT_D_CLOSE = 1.15, NAME_GAP = 34; // px: star names show only when the stars are at least this far apart on screen
@@ -78,6 +89,10 @@ export class SpaceView {
     this.you = new THREE.Group(); this.spin.add(this.you);
     const hz = new THREE.Mesh(new THREE.CircleGeometry(0.17, 48), new THREE.MeshBasicMaterial({ color: 0x6fd08a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
     this.you.add(hz); this.hz = hz;
+    // the same horizon carried far out into space (fades at the edge): anything under this sheet is below your ground,
+    // which is why the Sun can look "high" in this view yet be set where you stand
+    const sheet = new THREE.Mesh(new THREE.CircleGeometry(9, 96), new THREE.MeshBasicMaterial({ map: sheetTex(), color: 0x6fd08a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
+    sheet.renderOrder = -1; this.you.add(sheet); this.sheet = sheet;
     const ring = []; for (let a = 0; a <= 360; a += 6) ring.push(new THREE.Vector3(0.17 * Math.cos(a * Math.PI / 180), 0.17 * Math.sin(a * Math.PI / 180), 0)); this.you.add(line(ring, 0x9df0b4, 0.9));
     this.you.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0.34)], 0xffffff));
     const youL = sl('You', { size: 22, color: '#d9ffe4', bg: 'rgba(10,50,25,.75)' }); youL.position.set(0, 0, 0.36); this.you.add(youL); this.closeOnly = [youL];
@@ -208,6 +223,7 @@ export class SpaceView {
     const qWorld = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(eastW, northW, upW));
     this.you.quaternion.copy(this.spin.quaternion.clone().invert().multiply(qWorld));
     this.V = V; this.youW = E.clone().add(upW.clone().multiplyScalar(EARTH_R * 1.01)); this.upW = upW; this.E = E;
+    this.northW = northW; this.eastW = eastW;
 
     for (const c of [...this.dyn.children]) { this.dyn.remove(c); c.traverse?.(o => { o.geometry?.dispose(); if (o.material?.map && !o.userData.sharedMap) o.material.map.dispose(); o.material?.dispose(); }); }
     // the Moon's orbit around Earth
@@ -237,12 +253,68 @@ export class SpaceView {
     }
     this._placePatterns(sp);
     this._placeCamera(this.firstDone ? 0 : 1); this.firstDone = true;
+    if (this.pendingOut != null) { const az = this.pendingOut; this.pendingOut = null; this.flyOut(az); }
   }
   setPlace(lat, lon) { this.lat = lat; this.lon = lon; }
   setMode(m) { this.mode = m; if (this.last) this.update(...this.last); this._placeCamera(1); }
 
-  _placeCamera(k) {
-    if (!this.E) return;
+  // ---- matching the Horizon view ----
+  // Compass direction (degrees from North) the camera is looking towards, measured on your horizon.
+  heading() {
+    if (!this.northW) return null;
+    const f = this.controls.target.clone().sub(this.camera.position).normalize();
+    const n = f.dot(this.northW), e = f.dot(this.eastW);
+    if (Math.hypot(n, e) < 0.15) return null; // looking almost straight down at you: no clear direction
+    return (Math.atan2(e, n) / Math.PI * 180 + 360) % 360;
+  }
+  // The Horizon view's camera, in space: just behind and above you, facing `az`, your "straight up" pointing up.
+  _youPose(az) {
+    const a = az * Math.PI / 180, fwd = this.northW.clone().multiplyScalar(Math.cos(a)).add(this.eastW.clone().multiplyScalar(Math.sin(a)));
+    const d = this.camera.aspect < 1 ? 0.62 : 0.52, el = 9 * Math.PI / 180;
+    const pos = this.youW.clone().add(fwd.clone().multiplyScalar(-d * Math.cos(el))).add(this.upW.clone().multiplyScalar(d * Math.sin(el)));
+    return { pos, target: this.youW.clone().add(this.upW.clone().multiplyScalar(0.02)), up: this.upW.clone() };
+  }
+  // Smooth flight between two camera poses (each worked out fresh every frame, so it follows Earth if time is running).
+  // The camera's "up" turns from your straight-up to the orbit's north (or back): that turn is Earth's tilt plus your latitude.
+  _fly(fromFn, toFn, ms, done) {
+    this.anim = { fromFn, toFn, t0: null, ms, done }; // the clock starts on the first drawn frame, so slow phones still see the start
+  }
+  _flyStep() {
+    const A = this.anim; if (A.t0 == null) A.t0 = performance.now();
+    const raw = Math.min(1, (performance.now() - A.t0) / A.ms), t = ease(raw);
+    const a = A.fromFn(), b = A.toFn(); if (!a || !b) { this.anim = null; return; }
+    const target = a.target.clone().lerp(b.target, t);
+    const oa = a.pos.clone().sub(a.target), ob = b.pos.clone().sub(b.target);
+    const da = oa.length(), db = ob.length(), dir = slerp(oa.normalize(), ob.normalize(), t);
+    const dist = da * Math.pow(db / da, t);
+    const ua = a.up || new THREE.Vector3(0, 1, 0), ub = b.up || new THREE.Vector3(0, 1, 0);
+    const up = slerp(ua.clone().normalize(), ub.clone().normalize(), ease(Math.min(1, Math.max(0, (raw - 0.15) / 0.7))));
+    this.camera.position.copy(target).add(dir.multiplyScalar(dist));
+    this.controls.target.copy(target);
+    if (Math.abs(up.dot(this.camera.position.clone().sub(target).normalize())) < 0.995) this.camera.up.copy(up);
+    this.camera.lookAt(target);
+    if (raw >= 1) { const done = A.done; this.anim = null; this.camera.up.set(0, 1, 0); done?.(); }
+  }
+  // Arriving from the Horizon view: start exactly where that view was looking, then pull back to Sun, Venus & Earth.
+  flyOut(az) {
+    if (!this.E) { this.pendingOut = az; return; }
+    this.mode = 'wide'; this.onModeChange?.('wide');
+    this.camera.up.set(0, 1, 0);
+    const p = this._youPose(az); this.camera.position.copy(p.pos); this.controls.target.copy(p.target); this.camera.up.copy(p.up); this.camera.lookAt(p.target);
+    this._fly(() => this._youPose(az), () => this._pose('wide'), 2200, () => { this.mode = 'wide'; this.onModeChange?.('wide'); });
+  }
+  // Leaving for the Horizon view: dive down to you, facing the way the camera faces now; then `done(az)` switches views.
+  flyIn(done) {
+    if (!this.E || this.el.hidden) return done(null);
+    const az = this.heading() ?? 180, from = { pos: this.camera.position.clone(), target: this.controls.target.clone(), up: new THREE.Vector3(0, 1, 0) };
+    this._fly(() => from, () => this._youPose(az), 1500, () => done(az));
+  }
+
+  _pose(mode) {
+    const save = this.mode; this.mode = mode; const p = this._placeCamera(1, true); this.mode = save; return p;
+  }
+  _placeCamera(k, only) {
+    if (!this.E || (this.anim && !only)) return;
     let pos, target; const E = this.E, toSun = E.clone().negate().normalize(), up = new THREE.Vector3(0, 1, 0);
     const side = toSun.clone().cross(up).normalize();
     if (this.V && side.dot(this.V.clone().sub(E)) > 0) side.negate(); // keep Venus behind the camera's back, not in its face
@@ -264,6 +336,7 @@ export class SpaceView {
       const view = tdir.clone().add(off.multiplyScalar(0.22)).normalize();
       target = c; pos = c.clone().sub(view.multiplyScalar(dist));
     } else return;
+    if (only) return { pos, target };
     if (k >= 1) { this.camera.position.copy(pos); this.controls.target.copy(target); }
     else { this.camera.position.lerp(pos, 0.08); this.controls.target.lerp(target, 0.08); }
     this.camera.lookAt(this.controls.target);
@@ -274,7 +347,8 @@ export class SpaceView {
   }
   _frame() {
     if (this.el.hidden) return;
-    if (this.mode === 'free') this.controls.update(); else this._placeCamera(0);
+    if (this.anim) this._flyStep();
+    else if (this.mode === 'free') this.controls.update(); else this._placeCamera(0);
     const near = this.E ? this.camera.position.distanceTo(this.E) < 7 : false;
     for (const o of this.closeOnly || []) o.visible = near;
     this._patternNames();

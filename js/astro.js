@@ -85,7 +85,22 @@ $('playBtn').addEventListener('click', () => {
 });
 
 // ---------------- views ----------------
+// Space ↔ Horizon keep one camera: Horizon is the close-up of you, Space is the same camera pulled back.
+// Leaving Space, the camera first dives down to you; arriving in Space, it starts at you and pulls back.
+let flying = false;
 function setView(v) {
+  if (flying || v === st.view) return;
+  const from = st.view;
+  if (from === 'space' && v === 'horizon' && space) {
+    flying = true;
+    space.flyIn(az => { flying = false; showView(v); if (az != null && horizon) horizon.aim(az); });
+    return;
+  }
+  const az = from === 'horizon' && v === 'space' && horizon ? horizon.heading() : null;
+  showView(v);
+  if (az != null) space.flyOut(az);
+}
+function showView(v) {
   st.view = v;
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
   $('sky').hidden = v !== 'sky'; $('space').hidden = v !== 'space'; $('spaceNote').hidden = v !== 'space'; $('horizon').hidden = v !== 'horizon';
@@ -395,7 +410,7 @@ function render(force) {
 }
 
 setPlace({});
-setView('sky');
+showView('sky');
 // start by facing the Moon if it is up, else Venus, else south
 { const b = cache.bodies; const m = b[1], v = b[3]; const t = m.alt > 5 ? m : v.alt > 5 && b[0].alt < 0 ? v : { az: 180, alt: 35 }; sky.az = t.az; sky.alt = Math.min(60, Math.max(20, t.alt)); }
 
