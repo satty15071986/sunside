@@ -68,7 +68,7 @@ export class SpaceView {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x03060d);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 500);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 0.8, maxDistance: 40 });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: true, screenSpacePanning: true, minDistance: 0.8, maxDistance: 40 }); // two fingers: pinch zooms, slide moves (v2.3.4)
     this.controls.addEventListener('start', () => { this.mode = 'free'; this.onModeChange?.('free'); });
     this._build(); this.resize();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el);
