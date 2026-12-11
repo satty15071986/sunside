@@ -51,7 +51,13 @@ const bvColor =bv => bv > 1 ? 0xffb87a : bv > 0.5 ? 0xfff0d0 : bv > 0 ? 0xf4f6ff
 // light-years away, so only the direction means anything – the same from anywhere on Earth or its orbit.
 const RIM = 7.4; // rim of the extended horizon sheet, about the Sun's distance (AU = 7)
 const PAT_D = 3, PAT_D_CLOSE = 1.15, NAME_GAP = 34; // px: star names show only when the stars are at least this far apart on screen
-const slerp = (a, b, t) => { const w = Math.acos(Math.min(1, a.dot(b))), s = Math.sin(w); return a.clone().multiplyScalar(Math.sin((1 - t) * w) / s).add(b.clone().multiplyScalar(Math.sin(t * w) / s)); };
+// Turn direction a towards b. Safe when they are the same (0 ÷ 0 used to blank the views) or opposite.
+const slerp = (a, b, t) => {
+  const w = Math.acos(Math.max(-1, Math.min(1, a.dot(b)))), s = Math.sin(w);
+  if (s < 1e-5) return w < 1 ? a.clone().lerp(b, t).normalize() : a.clone(); // same direction: nothing to turn; opposite: stay put
+  return a.clone().multiplyScalar(Math.sin((1 - t) * w) / s).add(b.clone().multiplyScalar(Math.sin(t * w) / s));
+};
+const finite = v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
 export class SpaceView {
   constructor(el) {
@@ -273,7 +279,7 @@ export class SpaceView {
     if (!this.northW) return null;
     const f = this.controls.target.clone().sub(this.camera.position).normalize();
     const n = f.dot(this.northW), e = f.dot(this.eastW);
-    if (Math.hypot(n, e) < 0.15) return null; // looking almost straight down at you: no clear direction
+    if (!(Math.hypot(n, e) >= 0.15)) return null; // looking almost straight down at you (or no valid camera): no clear direction
     return (Math.atan2(e, n) / Math.PI * 180 + 360) % 360;
   }
   // The Horizon view's camera, in space: just behind and above you, facing `az`, your "straight up" pointing up.
@@ -360,6 +366,11 @@ export class SpaceView {
   }
   _frame() {
     if (this.el.hidden) return;
+    // safety net: a camera that ever becomes invalid (NaN) would leave the view blank for good – put it back
+    if (!finite(this.camera.position) || !finite(this.controls.target) || !finite(this.camera.up)) {
+      const done = this.anim?.done; this.anim = null; this.onFly?.(false); this.camera.up.set(0, 1, 0); this.mode = 'wide'; this.onModeChange?.('wide');
+      this.camera.position.set(0, 20, 20); this.controls.target.set(0, 0, 0); this._placeCamera(1); done?.(null);
+    }
     if (this.anim) this._flyStep();
     else if (this.mode === 'free') this.controls.update(); else this._placeCamera(0);
     const near = this.E ? this.camera.position.distanceTo(this.E) < 7 : false;

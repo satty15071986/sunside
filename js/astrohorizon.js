@@ -32,7 +32,7 @@ export class HorizonView {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: true, screenSpacePanning: true, minDistance: 8, maxDistance: 60 });
     this._build(); this.resize(); this.aim(200);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el);
-    const loop = () => { if (!this.el.hidden) { this.controls.update(); this.renderer.render(this.scene, this.camera); } this.raf = requestAnimationFrame(loop); };
+    const loop = () => { if (!this.el.hidden) { if (!Number.isFinite(this.camera.position.x + this.camera.position.y + this.camera.position.z + this.controls.target.x + this.controls.target.y + this.controls.target.z)) this.aim(this.lastAz ?? 200); this.controls.update(); this.renderer.render(this.scene, this.camera); } this.raf = requestAnimationFrame(loop); };
     this.raf = requestAnimationFrame(loop);
   }
 
@@ -118,6 +118,7 @@ export class HorizonView {
 
   // Look across the horizon towards a direction (camera stands on the opposite side, a little above the ground).
   aim(az) {
+    if (!Number.isFinite(az)) az = this.lastAz ?? 200; this.lastAz = az; // never aim at an invalid direction
     const back = hor2v(az + 180, 9, R * (this.camera.aspect < 1 ? 3.2 : 2.7));
     this.camera.position.copy(back); this.controls.target.set(0, this.camera.aspect < 1 ? 1.2 : -0.6, 0); // portrait: scene sits lower, clear of the note at the top
     this.groundL.position.copy(hor2v(az + 90, -50, R * 1.02)); this.camera.lookAt(this.controls.target);
@@ -125,7 +126,7 @@ export class HorizonView {
   // Compass direction (degrees from North) the camera is looking towards, so the Space view can match it.
   heading() {
     const f = this.controls.target.clone().sub(this.camera.position);
-    if (Math.hypot(f.x, f.z) < 1e-6) return null;
+    if (!(Math.hypot(f.x, f.z) >= 1e-6)) return null;
     return (Math.atan2(f.x, -f.z) / RAD + 360) % 360; // frame: x = East, z = South
   }
   resize() {

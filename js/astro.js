@@ -93,12 +93,13 @@ function setView(v) {
   const from = st.view;
   if (from === 'space' && v === 'horizon' && space) {
     flying = true;
-    space.flyIn(az => { flying = false; showView(v); if (az != null && horizon) horizon.aim(az); });
+    space.flyIn(az => { flying = false; showView(v); if (Number.isFinite(az) && horizon) horizon.aim(az); });
+    setTimeout(() => { if (flying) { flying = false; showView(v); } }, 4000); // never leave the tabs stuck if a flight is interrupted
     return;
   }
   const az = from === 'horizon' && v === 'space' && horizon ? horizon.heading() : null;
   showView(v);
-  if (az != null) space.flyOut(az);
+  if (Number.isFinite(az)) space.flyOut(az);
 }
 function showView(v) {
   st.view = v;
